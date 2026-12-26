@@ -1,9 +1,9 @@
 {
- "version": "1.4.0",
+ "version": "1.4.1",
  "date": "2026-12-26",
- "notes": "Patch 1.4 data, color sets, your own logo, and a different sound for every alert.",
+ "notes": "Quests too new for tarkov.dev are remembered and added once they're listed.",
  "files": {
-  "index.html": "a05c553883b999073d47bca64219e3d7d4bda318be13cef2b1e18614c53ef47b",
+  "index.html": "d2f974d572a256ecf5654f30ab9503773fa2e8b3ffb43b75dbe08bb668b179a6",
   "maps/Customs.svg": "7c4713ff1d97fdcc92a8440b8c77ec68672e0f23577c1c4de4d7913fd402f7f0",
   "maps/Factory.svg": "c8e576ca7974e086b78151f9bff532b5a99b2fc4a130b080e5be030236bc07bd",
   "maps/GroundZero.svg": "2a7bc873fa9270ec0bef99476145066ca76d17a05c36753fa93f781f3b970c4a",

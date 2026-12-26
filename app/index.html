@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Tarkov Field Kit</title>
-<meta name="tfk-version" content="1.4.0">
+<meta name="tfk-version" content="1.4.1">
 <meta name="claude:search" content="Escape from Tarkov companion app for a Windows PC, in midnight blue with red and white accents. Interactive maps with extracts, keys, bosses and loot, a quest tracker that reads the game's logs, a raid planner, ammo chart, live item prices, keys, hideout shopping list, flea sales log, and Scav and raid timers. Installs as a desktop app that can sit on top of the game.">
 <script type="application/json" id="claude-artifacts-manifest">{"permissions": ["full-access", "overlay", "shortcuts", "menu-bar", "notifications"]}</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -1554,7 +1554,7 @@ function setData(data) {
   IDX = { keyMaps: null, byName, taskById, unlocks, failBy, ammo, hideById, itemList: Object.values(D.items).filter((i) => !i.ty.includes("preset")).map((i) => ({ i, k: (i.n + " " + i.s).toLowerCase() })) };
   if (!st.loot) st.loot = defaultLoot();
   try { noteResets(); } catch {}
-  setStatus();
+  setTimeout(lateQuests, 3000); setStatus();
   renderAll();
 }
 function defaultLoot() {
@@ -3827,6 +3827,13 @@ function parseNotifications(text) {
   }
   return out;
 }
+// quests can reach the game's logs before tarkov.dev lists them. Once they're listed, read every log again so none is missed
+function lateQuests() {
+  const nq = LS.get("newQuests", null); // nothing noted yet: an older version may have skipped some, so look once
+  if (!D || !IDX || (nq && !nq.some((id) => IDX.taskById[id]))) return;
+  if (!desktop?.fs || !LOGS.synced || LOGS.busy) { clearTimeout(lateQuests.t); lateQuests.t = setTimeout(lateQuests, 6000); return; }
+  syncLogs({ full: true, quiet: true });
+}
 // the first run after the sync fix re-reads every log once, to undo quests it had marked done too early
 function repairSync() { if (D && D.v >= 2 && LOGS.synced && LS.get("syncV", 1) < 2) { if (LOGS.busy) { setTimeout(repairSync, 5000); return; } const was = Object.keys(prog.done); syncLogs({ full: true, quiet: true }).then(() => { const back = was.filter((id) => !prog.done[id]).map((id) => IDX.taskById[id]?.n).filter(Boolean); if (LS.get("syncV", 1) >= 2 && back.length) toast(`Checked your quests against the game's logs. Not actually finished: ${back.slice(0, 3).join(", ")}${back.length > 3 ? ` and ${back.length - 3} more` : ""}.`, 12000); }); } }
 async function syncLogs({ full = false, quiet = false, salesOnly = false } = {}) {
@@ -3892,7 +3899,7 @@ async function syncLogs({ full = false, quiet = false, salesOnly = false } = {})
     let otherProfile = 0, prePrestige = 0;
     const knownP = LS.get("logPrest", {}), freshFor = {};
     for (const [m, ts] of Object.entries(prestigeAt)) if (!knownP[m] || ts > knownP[m]) freshFor[m] = true;
-    const found = { regular: 0, pve: 0, season: 0, other: 0 }; let before = 0, unknown = 0;
+    const found = { regular: 0, pve: 0, season: 0, other: 0 }, newQ = new Set(LS.get("newQuests", [])); let before = 0, unknown = 0;
     let mi = -1; const counts = { regular: { s: 0, f: 0 }, pve: { s: 0, f: 0 } }; const progs = {}; const lastTs = { ...LOGS.last };
     const sold = {}, insd = {}; if (salesOnly) for (const m of Object.keys(freshFor)) delete freshFor[m];
     for (const m of Object.keys(freshFor)) { progs[m] = newProg(); delete lastTs[m]; }
@@ -3912,7 +3919,7 @@ async function syncLogs({ full = false, quiet = false, salesOnly = false } = {})
       const mode = src === "pve" ? "pve" : src === (LOGS.pvpFrom === "season" ? "season" : "regular") ? "regular" : null;
       if (!mode) continue;
       if (!full && !freshFor[mode] && LOGS.last[mode] && ev.ts <= LOGS.last[mode]) continue;
-      if (!IDX.taskById[ev.id]) { unknown++; continue; }
+      if (!IDX.taskById[ev.id]) { unknown++; newQ.add(ev.id); continue; }
       const p = (progs[mode] ||= mode === st.mode ? prog : (() => { return fixProg(LS.get("prog." + mode, null)); })());
       applyQuestEvent(p, ev.id, ev.st);
       if (ev.st === 10) counts[mode].s++; else if (ev.st === 12) counts[mode].f++;
@@ -3925,13 +3932,13 @@ async function syncLogs({ full = false, quiet = false, salesOnly = false } = {})
     if (full && D.v >= 2) LS.set("syncV", 2);
     if (progs[st.mode] && freshFor[st.mode]) { st.level = 1; } // a fresh prestige starts over
     if (progs[st.mode]) raiseLevel();
-    LOGS.last = lastTs; LS.set("logLast", lastTs);
+    LOGS.last = lastTs; LS.set("logLast", lastTs); if (full || LS.get("newQuests", null)) LS.set("newQuests", [...newQ].filter((id) => !IDX.taskById[id]).slice(-200));
     LS.set("logPrest", { ...knownP, ...prestigeAt }); if (LOGS.pvpFrom === "season" && sPid) LS.set("seasonPid", sPid);
     if (newSeason) { delete freshFor.regular; toast("New season, new character: your PvP Season quests start fresh from here.", 9000); }
 LOGS.synced = Date.now(); LS.set("logSynced", LOGS.synced);
     if (Object.keys(progs).length) afterProg();
     const range = events.length ? ` Logs cover ${events[0].ts.slice(0, 10)} to ${events[events.length - 1].ts.slice(0, 10)}.` : "";
-    LOGS.info = `Read ${pick.length} game session${pick.length === 1 ? "" : "s"} (${nFiles} notification file${nFiles === 1 ? "" : "s"}${LOGS.src === "auto" ? `, ${modes.length} PvP/PvE markers` : ""}). Only counting ${LOGS.since ? "logs since " + LOGS.since + " from " : ""}your current profile. Quest updates found: ${found.regular} PvP main profile, ${found.season} Season profile, ${found.pve} PvE${before ? `, ${before} skipped as older than ${LOGS.since}` : ""}${otherProfile ? `, ${otherProfile} skipped from an older profile` : ""}${prePrestige ? `, ${prePrestige} skipped from before you prestiged` : ""}.${range}${Object.keys(prestigeAt).length ? ` Last prestige: ${Object.entries(prestigeAt).map(([m, ts]) => (m === "pve" ? "PvE " : "PvP ") + new Date(ts.replace(" ", "T")).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })).join(", ")}.` : ""}`;
+    LOGS.info = `Read ${pick.length} game session${pick.length === 1 ? "" : "s"} (${nFiles} notification file${nFiles === 1 ? "" : "s"}${LOGS.src === "auto" ? `, ${modes.length} PvP/PvE markers` : ""}). Only counting ${LOGS.since ? "logs since " + LOGS.since + " from " : ""}your current profile. Quest updates found: ${found.regular} PvP main profile, ${found.season} Season profile, ${found.pve} PvE${newQ.size ? `. ${plural(newQ.size, "quest")} too new for tarkov.dev, so Field Kit adds ${newQ.size === 1 ? "it" : "them"} once ${newQ.size === 1 ? "it's" : "they're"} listed there` : ""}${before ? `, ${before} skipped as older than ${LOGS.since}` : ""}${otherProfile ? `, ${otherProfile} skipped from an older profile` : ""}${prePrestige ? `, ${prePrestige} skipped from before you prestiged` : ""}.${range}${Object.keys(prestigeAt).length ? ` Last prestige: ${Object.entries(prestigeAt).map(([m, ts]) => (m === "pve" ? "PvE " : "PvP ") + new Date(ts.replace(" ", "T")).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })).join(", ")}.` : ""}`;
     if (Object.keys(freshFor).length) {
       const m = Object.keys(freshFor)[0];
       toast(`Found your ${m === "pve" ? "PvE" : "PvP"} prestige on ${new Date(prestigeAt[m].replace(" ", "T")).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}. Quest progress now starts from there: ${Object.keys(progs[m].active).filter((id) => !progs[m].done[id]).length} in progress, ${Object.keys(progs[m].done).length} done.`, 10000);
