@@ -1,0 +1,31 @@
+{
+ "version": "1.4.0",
+ "date": "2026-12-26",
+ "notes": "Patch 1.4 data, color sets, your own logo, and a different sound for every alert.",
+ "files": {
+  "index.html": "a05c553883b999073d47bca64219e3d7d4bda318be13cef2b1e18614c53ef47b",
+  "maps/Customs.svg": "7c4713ff1d97fdcc92a8440b8c77ec68672e0f23577c1c4de4d7913fd402f7f0",
+  "maps/Factory.svg": "c8e576ca7974e086b78151f9bff532b5a99b2fc4a130b080e5be030236bc07bd",
+  "maps/GroundZero.svg": "2a7bc873fa9270ec0bef99476145066ca76d17a05c36753fa93f781f3b970c4a",
+  "maps/Interchange.svg": "31a44112cd5fe33484ce6be7b7dc80d13db6077cba2583a4425ed94c665f47c4",
+  "maps/Lighthouse.svg": "c1b2603ac306e66900c0db8b68807554e7c6230c031142a3541fc7c065f8d013",
+  "maps/Reserve.svg": "fdb20697675ed153cb5f80f62c6feb3ae4642efbb779931bb349ae7b8310184e",
+  "maps/Shoreline.svg": "dabe88b2908659524e5a0abf598429c52e158624c2ec12def42d2374c5d439ee",
+  "maps/StreetsOfTarkov.svg": "700965797067ec8f044d297806f9306ea4a5f06983665626afe18890b1480f0a",
+  "maps/Terminal.svg": "f0d0cc7b615e933e5846c4b4f35e7577ae151396a729b1f02e6c1267212acd71",
+  "maps/Woods.svg": "b356ded5e763e81edc1710d58c2fc7943f6ad6f48cd261c83dd0a192f45f0b9a",
+  "maps/nav-customs.png": "cf9d932e76117ea473ebed14a3946fe917fe4511c68fef61d6bc02c03fdc8871",
+  "maps/nav-factory.png": "43ac90584579157b864095dd592883947e2aefc1f288de690812f01882666484",
+  "maps/nav-ground-zero.png": "8b71679f54ff9e5ba3ce38e62d0d75c2d410d13b1189c6e1c1a9ce3c740d9ce2",
+  "maps/nav-icebreaker.png": "b087e7621e64649db5f6d4afbd94859fe7f0b65285ae7d0d9bee4d3e98e5e6a1",
+  "maps/nav-interchange.png": "a706da861219279cfc0e1734470baa4ed5ad55385f7aed77d02e924da706e4a5",
+  "maps/nav-lighthouse.png": "e7907c1202a659d42c598b826ba026e1abd3d4a8acf88ea05b1ecacbee3348ab",
+  "maps/nav-reserve.png": "e4e521a674a0a473d4efec459554340bbebd51d4cd3c47fa8a189451437eaf09",
+  "maps/nav-shoreline.png": "74cb9ae5765cf376cf2e1f07639480f2a7b6bac3712a0678794a898b125e85c2",
+  "maps/nav-streets-of-tarkov.png": "f3bb2fe5e9974b366a2d61e581b7e0366289c186ae89ae5fdcc3718fbdc7c6f8",
+  "maps/nav-terminal.png": "4a5e1d54b3b8b293137d98235da3670ff875f0df52ea938d3f23a8fac7e70936",
+  "maps/nav-the-lab.png": "2693d96b64261497d71adf2a1ec0aeae36abe1b609312573e86631d9772b6199",
+  "maps/nav-the-labyrinth.png": "ec2f8d203ef32c318fea76882195c23d184205ceb063c7c08d29130b5ceece75",
+  "maps/nav-woods.png": "e2e225477dddb0f381af8bd464af7b42a57e179ae7c6a8bb8bb9fdec5e253aa9"
+ }
+}
