@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Tarkov Field Kit</title>
-<meta name="tfk-version" content="1.9.2">
+<meta name="tfk-version" content="1.9.3">
 <meta name="claude:search" content="Escape from Tarkov companion app for a Windows PC, in midnight blue with red and white accents. Interactive maps with extracts, keys, bosses and loot, a quest tracker that reads the game's logs, a raid planner, ammo chart, live item prices, keys, hideout shopping list, flea sales log, Scav and raid timers, an item scanner that shows a card beside whatever you point at, and squad sync with a buddy. Installs as a desktop app that can sit on top of the game.">
 <script type="application/json" id="claude-artifacts-manifest">{"permissions": ["full-access", "overlay", "shortcuts", "menu-bar", "notifications"]}</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -1661,7 +1661,7 @@ const st = {
   mini: false, miniKey: LS.get("miniKey", "B"), scanKey: LS.get("scanKey", "S"), miniAuto: LS.get("miniAuto", false),
 };
 st.lay.mate ??= true; st.lay.val ??= true; // buddies' quests, on unless switched off
-const APP = { v: "1.9.2", repo: 1512775409, news: ["<b>The scanner reads long names.</b> Guns, magazines and anything with a caliber in its name now get their card, also when Windows misreads the caliber or the gun is a factory build like the Mescalero, which shows its own price.", "<b>Valuable loose loot on the map.</b> Cyan dots mark spots where bitcoins, LEDX, graphics cards, keycards and the like can spawn. The raid panel lists the closest ones after each position screenshot. Pick what counts as valuable, or switch it off, under Route and layers.", "<b>Survived or died, by itself.</b> Field Kit reads the end screen after a raid and marks how it went. If it misses one, you can still click it here or in the raid history.", "<b>Your buddy on the map.</b> In a raid together, a red arrow shows where his last position screenshot was. You both need 1.9.0 and squad sync.", "<b>Trader levels from a screenshot.</b> Settings, Game, Trader levels. Buying and trade tips then go by your real levels.", "<b>Update notice.</b> Home tells you when a newer Field Kit is out.", "<b>Less to look after.</b> The packing list clears after each PMC raid, and your hotkeys and alert choices are backed up with your progress.", "<b>Fixed:</b> a kill count that isn't finished can't tick the objective, spots ticked by a position screenshot come off if you had to survive and didn't, and the map no longer opens tiny when the photo can't download."] };
+const APP = { v: "1.9.3", repo: 1512775409, news: ["<b>The scanner reads long names.</b> Guns, magazines and anything with a caliber in its name now get their card, also when Windows misreads the caliber or the gun is a factory build like the Mescalero, which shows its own price.", "<b>Valuable loose loot on the map.</b> Cyan dots mark spots where bitcoins, LEDX, graphics cards, keycards and the like can spawn. The raid panel lists the closest ones after each position screenshot. Pick what counts as valuable, or switch it off, under Route and layers.", "<b>Survived or died, by itself.</b> Field Kit reads the end screen after a raid and marks how it went. If it misses one, you can still click it here or in the raid history.", "<b>Your buddy on the map.</b> In a raid together, a red arrow shows where his last position screenshot was. You both need 1.9.0 and squad sync.", "<b>Trader levels from a screenshot.</b> Settings, Game, Trader levels. Buying and trade tips then go by your real levels.", "<b>Update notice.</b> Home tells you when a newer Field Kit is out.", "<b>Less to look after.</b> The packing list clears after each PMC raid, and your hotkeys and alert choices are backed up with your progress.", "<b>Fixed:</b> a kill count that isn't finished can't tick the objective, spots ticked by a position screenshot come off if you had to survive and didn't, and the map no longer opens tiny when the photo can't download."] };
 let D = null; // dataset
 let desktop = null;
 let prog = loadProg();
@@ -4038,6 +4038,8 @@ function matchScan(lines, auto) {
   }
   out.sort((a, b) => b.rank - a.rank);
   { const f = out[0] && out.find((x) => x.id === out[0].id && typeof x.build === "string"); if (f) out.unshift(f); } // the line below says which build it is
+  // tarkov.dev has a longer name than the game for a few things ("Schaman shampoo" is just "Shampoo"). The name box has bigger letters than the labels, in its own spot by the pointer
+  if (!out[0]) for (const ws of runs) { const b = boxOf(ws), c = canon(ws.map((w) => w[0]).join("")), id = c.length > 3 && b.x >= 20 && b.x <= 38 && b.y >= -60 && b.y <= -26 && ws.every((w) => w[4] >= 11) && X.short.get(c); if (id) return { id, by: "name", build: false, box: null }; }
   if (out[0] || auto) return out[0] ? { id: out[0].id, by: "name", build: out[0].build, box: out[0].tip ? out[0].bx : null } : null;
   // pressed the key with no name showing: use the label in the top-right corner of the item under the pointer
   const near = runs.map((ws) => ({ id: X.short.get(canon(ws.map((w) => w[0]).join(""))), b: boxOf(ws) })).filter((x) => x.id && inSlot(x.b, D.items[x.id])).sort((p, q) => boxDist(p.b) - boxDist(q.b));
