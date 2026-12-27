@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Tarkov Field Kit</title>
-<meta name="tfk-version" content="1.7.0">
+<meta name="tfk-version" content="1.7.1">
 <meta name="claude:search" content="Escape from Tarkov companion app for a Windows PC, in midnight blue with red and white accents. Interactive maps with extracts, keys, bosses and loot, a quest tracker that reads the game's logs, a raid planner, ammo chart, live item prices, keys, hideout shopping list, flea sales log, Scav and raid timers, an item scanner that shows a card beside whatever you point at, and squad sync with a buddy. Installs as a desktop app that can sit on top of the game.">
 <script type="application/json" id="claude-artifacts-manifest">{"permissions": ["full-access", "overlay", "shortcuts", "menu-bar", "notifications"]}</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -1576,7 +1576,7 @@ const st = {
   mini: false, miniKey: LS.get("miniKey", "B"), scanKey: LS.get("scanKey", "S"), miniAuto: LS.get("miniAuto", false),
 };
 st.lay.mate ??= true; // buddies' quests, on unless switched off
-const APP = { v: "1.7.0", news: ["<b>Keys on hover.</b> Point at a key and the card says where its door is. The door gets a gold pin on your map.", "<b>Kappa checker</b> under Items. It shows which Collector items you still need, and can tick them off from a screenshot of your streamer item case."] };
+const APP = { v: "1.7.1", news: ["<b>Failed quests start clean.</b> Fail a quest and its ticked objectives and counts are cleared, so every spot is back on the map when you restart it.", "<b>Keys on hover.</b> Point at a key and the card says where its door is. The door gets a gold pin on your map.", "<b>Kappa checker</b> under Items. It shows which Collector items you still need, and can tick them off from a screenshot of your streamer item case."] };
 let D = null; // dataset
 let desktop = null;
 let prog = loadProg();
@@ -4747,6 +4747,8 @@ async function syncLogs({ full = false, quiet = false, salesOnly = false } = {})
       if (!IDX.taskById[ev.id]) { unknown++; newQ.add(ev.id); continue; }
       const p = (progs[mode] ||= mode === st.mode ? prog : (() => { return fixProg(LS.get("prog." + mode, null)); })());
       applyQuestEvent(p, ev.id, ev.st);
+      // failed it: what was ticked or counted for that try no longer holds. Only for news, or reading old logs again would wipe the new try too
+      if (ev.st === 11 && LOGS.last[mode] && ev.ts > LOGS.last[mode]) for (const k of ["obj", "cnt"]) if (p[k]) delete p[k][ev.id];
       if (ev.st === 10) counts[mode].s++; else if (ev.st === 12) counts[mode].f++;
       if (!lastTs[mode] || ev.ts > lastTs[mode]) lastTs[mode] = ev.ts;
     }
