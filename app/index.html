@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Tarkov Field Kit</title>
-<meta name="tfk-version" content="1.9.4">
+<meta name="tfk-version" content="1.9.5">
 <meta name="claude:search" content="Escape from Tarkov companion app for a Windows PC, in midnight blue with red and white accents. Interactive maps with extracts, keys, bosses and loot, a quest tracker that reads the game's logs, a raid planner, ammo chart, live item prices, keys, hideout shopping list, flea sales log, Scav and raid timers, an item scanner that shows a card beside whatever you point at, and squad sync with a buddy. Installs as a desktop app that can sit on top of the game.">
 <script type="application/json" id="claude-artifacts-manifest">{"permissions": ["full-access", "overlay", "shortcuts", "menu-bar", "notifications"]}</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -1662,7 +1662,7 @@ const st = {
   mini: false, miniKey: LS.get("miniKey", "B"), scanKey: LS.get("scanKey", "S"), miniAuto: LS.get("miniAuto", false),
 };
 st.lay.mate ??= true; st.lay.val ??= true; // buddies' quests, on unless switched off
-const APP = { v: "1.9.4", repo: 1512775409, news: ["<b>The scanner reads long names.</b> Guns, magazines, rounds and anything else with a caliber in its name now get their card, also when Windows misreads the caliber or the gun is a factory build like the Mescalero, which shows its own price.", "<b>Valuable loose loot on the map.</b> Cyan dots mark spots where bitcoins, LEDX, graphics cards, keycards and the like can spawn. The raid panel lists the closest ones after each position screenshot. Pick what counts as valuable, or switch it off, under Route and layers.", "<b>Survived or died, by itself.</b> Field Kit reads the end screen after a raid and marks how it went. If it misses one, you can still click it here or in the raid history.", "<b>Your buddy on the map.</b> In a raid together, a red arrow shows where his last position screenshot was. You both need 1.9.0 and squad sync.", "<b>Trader levels from a screenshot.</b> Settings, Game, Trader levels. Buying and trade tips then go by your real levels.", "<b>Update notice.</b> Home tells you when a newer Field Kit is out.", "<b>Less to look after.</b> The packing list clears after each PMC raid, and your hotkeys and alert choices are backed up with your progress.", "<b>Fixed:</b> a kill count that isn't finished can't tick the objective, spots ticked by a position screenshot come off if you had to survive and didn't, and the map no longer opens tiny when the photo can't download."] };
+const APP = { v: "1.9.5", repo: 1512775409, news: ["<b>Best rounds on a gun's card.</b> Point at a gun and the card lists the three rounds that go through the most armor, with where to get each one. If you can't buy any of those, it adds the best one you can.", "<b>The scanner reads long names.</b> Guns, magazines, rounds and anything else with a caliber in its name now get their card, also when Windows misreads the caliber or the gun is a factory build like the Mescalero, which shows its own price.", "<b>Valuable loose loot on the map.</b> Cyan dots mark spots where bitcoins, LEDX, graphics cards, keycards and the like can spawn. The raid panel lists the closest ones after each position screenshot. Pick what counts as valuable, or switch it off, under Route and layers.", "<b>Survived or died, by itself.</b> Field Kit reads the end screen after a raid and marks how it went. If it misses one, you can still click it here or in the raid history.", "<b>Your buddy on the map.</b> In a raid together, a red arrow shows where his last position screenshot was. You both need 1.9.0 and squad sync.", "<b>Trader levels from a screenshot.</b> Settings, Game, Trader levels. Buying and trade tips then go by your real levels.", "<b>Update notice.</b> Home tells you when a newer Field Kit is out.", "<b>Less to look after.</b> The packing list clears after each PMC raid, and your hotkeys and alert choices are backed up with your progress.", "<b>Fixed:</b> a kill count that isn't finished can't tick the objective, spots ticked by a position screenshot come off if you had to survive and didn't, and the map no longer opens tiny when the photo can't download."] };
 let D = null; // dataset
 let desktop = null;
 let prog = loadProg();
@@ -3995,6 +3995,11 @@ function headCost(text, name) {
   for (let i = 0; i < Math.min(text.length, name.length + 5); i++) { const next = [row[0] + miss(text[i])]; for (let j = 0; j < name.length; j++) { const p = text[i], q = name[j]; next.push(Math.min(row[j] + (p === q ? 0 : p === "?" || q === "?" || alike(p, q) ? 0.5 : dig(p) || dig(q) ? 2 : 1), row[j + 1] + miss(p), next[j] + miss(q))); } row = next; if (row[name.length] < best) { best = row[name.length]; end = i + 1; } }
   return { d: best, end };
 }
+function firstLine(text) {
+  const X = scanIndex(), t = parts(text); if (t.c.length < 16) return null; const hits = new Map(), g = grams(t.c); for (const x of g) for (const n of X.by.get(x) || []) hits.set(n, (hits.get(n) || 0) + 1);
+  const l = []; for (const [n, h] of hits) { if (h < g.size * 0.7) continue; const e = X.list[n], x = (e.p ||= parts(D.items[e.id].n)); if (x.c.length <= t.c.length + 1) { if (offCost(t.c, x.c, 3) <= 3) return null; continue; } const d = headCost(x.c, t.c).d + Math.min(1, calOff(t.cal, x.cal) * 0.25); if (d <= 1.5) l.push({ e, x, d }); }
+  return l.length === 1 && l[0].d <= 1 && t.c.length >= l[0].x.c.length * 0.65 && codesFit(t.w, l[0].x.c) && !D.items[l[0].e.id].ty.includes("keys") ? { id: l[0].e.id, s: 0.8, c: l[0].e.c } : null;
+}
 function gunBuild(text) {
   const X = scanIndex(), t = parts(text); if (t.c.length < 14 || !/rlfle|gun|plstol|revolver|launcher|carblne/.test(t.c)) return null;
   X.guns ||= X.list.filter((e) => D.items[e.id].ty.includes("gun")).map((e) => ({ e, x: (e.p ||= parts(D.items[e.id].n)) }));
@@ -4046,7 +4051,7 @@ function matchScan(lines, auto) {
     let part = 0;
     for (let i = 0; i < ws.length; i++) for (let j = ws.length; j > i; j--) { const cc = canon(ws.slice(i, j).map((w) => w[0]).join("")); if (cc.length < 6 || cc.length < c.length * 0.45) break; const k = X.full.get(cc); if (k && alone(ws, i, j)) { add(k, 0.97, ws.slice(i, j), cc, false); part = 1; break; } }
     if (part || c.length < 7) continue;
-    const m = reread("a", text, (x) => closest(x) || almost(x) || gunBuild(x)); if (m) add(m.id, m.s, ws, m.c, true, m.build);
+    const m = reread("a", text, (x) => closest(x) || almost(x) || gunBuild(x) || firstLine(x)); if (m) add(m.id, m.s, ws, m.c, true, m.build);
   }
   out.sort((a, b) => b.rank - a.rank);
   { const f = out[0] && out.find((x) => x.id === out[0].id && typeof x.build === "string"); if (f) out.unshift(f); } // the line below says which build it is
@@ -4063,6 +4068,21 @@ function ammoLines(i) {
   const all = [1, 2, 3, 4, 5, 6], beats = Math.max(0, ...all.filter((c) => clsLevel(a.pen, c) >= 4)), some = all.find((c) => c > beats && clsLevel(a.pen, c) >= 2), best = beats + (some ? 0.5 : 0);
   return [{ t: beats >= 6 ? "Beats every armor class" : beats >= 2 ? `Beats class ${beats} armor and below${some ? `, class ${some} sometimes` : ""}` : some >= 2 ? `Weak on armor: class ${some} at best` : "Bad against armor", c: best >= 4.5 ? "#6fbf4a" : best >= 3 ? "#e6c24a" : "#ff7d6b" }, { t: `${a.pen} penetration · ${a.pc > 1 ? `${a.pc} × ${a.dmg}` : a.dmg} damage`, c: "#b6bfd3" }];
 }
+// a gun: the rounds worth looking for, best penetration first, and where each one comes from
+function roundFrom(a) {
+  const b = buyableOffer(a), f = !a.ty.includes("noFlea") && fleaOpen() ? a.low || a.avg : 0, l = a.buy?.[0];
+  if (b && (!f || b.r <= f)) return { t: `${traderName(b.t)} ${rub(b.r)}`, buy: 1 };
+  if (f) return { t: `flea ${rub(f)}`, buy: 1 };
+  if ((D.crafts || []).some((c) => c.rew?.id === a.id)) return { t: "craft it or find it" };
+  return { t: l ? `${traderName(l.t)} level ${l.ll}${l.q && !isDone(l.q) ? " after a quest" : ""}` : "only found in raid" };
+}
+function gunRounds(i) {
+  if (!i.wp || !i.ty.includes("gun")) return []; const l = IDX.ammo.filter((a) => a.am.cal === i.wp.cal && a.am.pen > 0 && a.am.at !== "grenade").sort((a, b) => b.am.pen - a.am.pen || b.am.dmg * b.am.pc - a.am.dmg * a.am.pc); if (!l.length) return [];
+  const row = (a, from) => ({ t: `${a.s}: ${a.am.pen} pen, ${a.am.pc > 1 ? `${a.am.pc} × ${a.am.dmg}` : a.am.dmg} damage · ${from.t}`, c: ammoLines(a)[0]?.c || "#b6bfd3" }), top = l.slice(0, 3).map((a) => ({ a, f: roundFrom(a) }));
+  const out = [{ t: `Best ${calName(i.wp.cal)} rounds`, c: "#f2f5fa" }, ...top.map((x) => row(x.a, x.f))];
+  if (!top.some((x) => x.f.buy)) { const a = l.slice(3).find((a) => roundFrom(a).buy); if (a) { const r = row(a, roundFrom(a)); out.push({ t: "Best you can buy: " + r.t, c: r.c }); } }
+  return out;
+}
 // trades you can make today that beat paying cash: one to get this item, one that uses it
 function tradeLines(id) {
   const out = [], C = "#8fd0e2", nm = (r) => (r.c > 1 ? `${fmt(r.c)} ` : "") + (D.items[r.id]?.s || "?"), list = (l) => l.slice(0, 3).map(nm).join(" + ") + (l.length > 3 ? ` + ${l.length - 3} more` : "");
@@ -4076,11 +4096,10 @@ function tradeLines(id) {
 // what to do with it, in as few words as possible
 function scanCard(id, build) {
   const i = D.items[id], full = D.items[build], b = bestSell(full || i), slots = full ? full.w * full.h : i.w * i.h, on = openNeeds(id), out = [], GO = "#68c26b", WARN = "#ffab40", DIM = "#b6bfd3";
-  const flea = b && b.w === "Flea", per = b && slots > 1 ? ` · ${rub(b.p / slots)} a slot` : ""; // best place first, then the best trader if that's the flea
+  const flea = b && b.w === "Flea", per = b && i.ty.includes("gun") ? (full ? ", the full build" : ", not counting its parts") : b && slots > 1 ? ` · ${rub(b.p / slots)} a slot` : ""; // best place first, then the best trader if that's the flea
   out.push({ t: !b ? "Nobody buys this" : flea ? `Flea market ${rub(b.p)} after the fee${per}` : `Sell to ${b.w} ${rub(b.p)}${per}`, c: DIM });
   { const x = full || i; if (flea && x.ts) out.push({ t: `or ${traderName(x.ts.t)} ${rub(x.ts.p)}`, c: DIM }); }
-  if (i.ty.includes("gun") && b) out.push({ t: full ? "Price for the full factory build" : "Parts on the gun aren't counted", c: DIM });
-  out.push(...ammoLines(i));
+  out.push(...ammoLines(i), ...gunRounds(i));
   const q = on.filter((n) => n.k === "q" && needLeft(n) > 0).sort((x, y) => isActive(y.id) - isActive(x.id) || !!x.any - !!y.any), h = on.filter((n) => n.k === "h").sort((x, y) => x.l - y.l), rows = [];
   for (const n of q) rows.push({ t: n.any ? `Can go to ${IDX.taskById[n.id].n}${n.fir ? " (found in raid)" : ""}` : `KEEP ${fmt(needLeft(n))} for ${IDX.taskById[n.id].n}${n.fir ? " (found in raid)" : ""}`, c: n.any ? DIM : GO, k: !n.any });
   let own = haveOf(id); // parts you already have count towards the lowest levels first

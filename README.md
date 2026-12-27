@@ -27,7 +27,7 @@ When Claude says there's a new version, right-click the Field Kit icon in the tr
 
 ## Item scanner
 
-Rest your mouse on an item in Tarkov and a small card shows what it sells for, whether a quest, your hideout or a buddy needs it, what armor a round beats, and trades that beat paying cash. Tarkov has to be in **Borderless**. Ctrl+Shift+S scans on demand. To turn it off, open Items, then **Item scanner**.
+Rest your mouse on an item in Tarkov and a small card shows what it sells for, whether a quest, your hideout or a buddy needs it, what armor a round beats, the best rounds for a gun and where to get them, and trades that beat paying cash. Tarkov has to be in **Borderless**. Ctrl+Shift+S scans on demand. To turn it off, open Items, then **Item scanner**.
 
 It only looks at the screen, but Battlestate Games doesn't officially support tools like this, so use it at your own risk.
 

@@ -1,9 +1,9 @@
 {
- "version": "1.9.4",
+ "version": "1.9.5",
  "date": "2026-12-27",
- "notes": "The item scanner reads rounds and ammo packs too, and takes a second look when it can't place a name.",
+ "notes": "Point at a gun and its card lists the best rounds for it and where to get them.",
  "files": {
-  "index.html": "c373038751f32c53ccd2a8f2566090338c2c6110d3294f59b326600e5e659aae",
+  "index.html": "33b664f1b55fa078e3f3f919d7137a6cd5b978282ae2562ae2192c8f77f6a30b",
   "maps/Customs.svg": "7c4713ff1d97fdcc92a8440b8c77ec68672e0f23577c1c4de4d7913fd402f7f0",
   "maps/Factory.svg": "c8e576ca7974e086b78151f9bff532b5a99b2fc4a130b080e5be030236bc07bd",
   "maps/GroundZero.svg": "2a7bc873fa9270ec0bef99476145066ca76d17a05c36753fa93f781f3b970c4a",
