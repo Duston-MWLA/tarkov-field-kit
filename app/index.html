@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Tarkov Field Kit</title>
-<meta name="tfk-version" content="1.8.0">
+<meta name="tfk-version" content="1.9.0">
 <meta name="claude:search" content="Escape from Tarkov companion app for a Windows PC, in midnight blue with red and white accents. Interactive maps with extracts, keys, bosses and loot, a quest tracker that reads the game's logs, a raid planner, ammo chart, live item prices, keys, hideout shopping list, flea sales log, Scav and raid timers, an item scanner that shows a card beside whatever you point at, and squad sync with a buddy. Installs as a desktop app that can sit on top of the game.">
 <script type="application/json" id="claude-artifacts-manifest">{"permissions": ["full-access", "overlay", "shortcuts", "menu-bar", "notifications"]}</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -966,6 +966,8 @@ body.mini.unlocked #minibar>*{display:grid}body.mini.unlocked #minibar>span{disp
 #minibar button{place-items:center;min-width:28px;height:28px;padding:0 5px;background:none;border:0;border-radius:6px;color:var(--ink);font:700 14px/1 var(--f-h);app-region:no-drag;-webkit-app-region:no-drag}#minibar button:hover{background:var(--line)}
 #mini div{display:flex;align-items:center;gap:8px}#mini b{flex:1;font-size:14.5px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#mini .m2{justify-content:space-between;color:var(--dim);margin-top:3px;white-space:nowrap}#mini .m2 span:first-child{overflow:hidden;text-overflow:ellipsis}#mini .rnum{flex:none;width:20px;height:20px;font-size:12px}#mini div>span{font-variant-numeric:tabular-nums}
 body.mini.wide .area,body.mini.wide .xlabel{display:none}
+.matetip{background:rgba(9,12,20,.88);color:#fff;border:1px solid #ff2f3d;border-radius:6px;padding:2px 7px;font:600 12px/1.4 var(--f-b);box-shadow:none}
+.matetip::before{display:none}
 body.mini .toast{font-size:12.5px;padding:6px 10px;bottom:70px;width:max-content;max-width:92vw}
 
 /* squad status in the top bar */
@@ -1257,7 +1259,7 @@ function Read-Around([int]$x, [int]$y, [int]$id, [bool]$auto, [bool]$strip) {
 $card = New-Object TfkCard
 $auto = $false; $id = 0; $tries = 0; $found = $false; $ax = -9999; $ay = -9999; $hideAt = [DateTime]::MaxValue
 $rest = [System.Diagnostics.Stopwatch]::StartNew(); $looks = 0; $next = 90
-$watch = $false; $ends = $false; $clock = [System.Diagnostics.Stopwatch]::StartNew(); $popAt = 0; $endAt = 0; $second = [long]::MaxValue
+$watch = $false; $ends = $false; $clock = [System.Diagnostics.Stopwatch]::StartNew(); $popAt = 0; $endAt = 0; $gap = 3000; $second = [long]::MaxValue
 [TfkIo]::Say('{"ev":"ready","lang":' + [TfkIo]::Q($engine.RecognizerLanguage.LanguageTag) + '}')
 } catch {
   $m = $_.Exception.Message; try { [TfkIo]::Say('{"ev":"fail","why":' + [TfkIo]::Q($m) + '}') } catch { [Console]::Error.WriteLine($m) }
@@ -1276,7 +1278,7 @@ while (-not [TfkIo]::Closed) {
       if ($c.cmd -eq 'quit') { $card.Dispose(); exit 0 }
       elseif ($c.cmd -eq 'auto') { $auto = [bool]$c.on; $tries = 0; $looks = 0; $next = 90; [TfkWin]::Forget() }
       elseif ($c.cmd -eq 'hint') { $hint = if ($c.at) { [int[]]@($c.at) } else { $null } }
-      elseif ($c.cmd -eq 'watch') { $watch = [bool]$c.on; $ends = [bool]$c.ends }
+      elseif ($c.cmd -eq 'watch') { $watch = [bool]$c.on; $ends = [bool]$c.ends; $gap = if ($c.fast) { 900 } else { 3000 }; $endAt = 0 }
       elseif ($c.cmd -eq 'scan') { if ($card.Visible) { $card.Hide(); [System.Windows.Forms.Application]::DoEvents(); [System.Threading.Thread]::Sleep(40) }; $tries = 99; $null = Read-Around $p[0] $p[1] $id $false $false }
       elseif ($c.cmd -eq 'found' -and $c.id -eq $id) { $found = $true }
       elseif ($c.cmd -eq 'show' -and $c.id -eq $id) {
@@ -1299,7 +1301,7 @@ while (-not [TfkIo]::Closed) {
         if ((Read-Game 'pop' $two) -and -not $two) { $second = $clock.ElapsedMilliseconds + 600 }
       }
     }
-    if ($ends -and $p[2] -eq 1 -and $clock.ElapsedMilliseconds -ge $endAt) { $endAt = $clock.ElapsedMilliseconds + 1200; if ([TfkWin]::GameInFront()) { $null = Read-Game 'end' $false } }
+    if ($ends -and $p[2] -eq 1 -and $clock.ElapsedMilliseconds -ge $endAt) { $endAt = $clock.ElapsedMilliseconds + $gap; if ([TfkWin]::GameInFront()) { $null = Read-Game 'end' $false } }
   } catch { [TfkIo]::Say('{"ev":"err","why":' + [TfkIo]::Q($_.Exception.Message) + '}') }
   [System.Threading.Thread]::Sleep(15)
 }
@@ -1658,8 +1660,8 @@ const st = {
   loot: LS.get("loot", null), questOnly: LS.get("questOnly", false), floor: null, focusQuest: null, ghost: false,
   mini: false, miniKey: LS.get("miniKey", "B"), scanKey: LS.get("scanKey", "S"), miniAuto: LS.get("miniAuto", false),
 };
-st.lay.mate ??= true; // buddies' quests, on unless switched off
-const APP = { v: "1.8.0", news: ["<b>Objectives tick themselves.</b> When the game's pop-up in the bottom right corner says an objective is done, Field Kit ticks it. If a quest needs you to get out alive and you don't, the tick comes off again. It's new, so check Settings, Game if one gets missed.", "<b>Failed quests start clean.</b> Fail a quest and its ticked objectives and counts are cleared, so every spot is back on the map when you restart it.", "<b>Keys on hover.</b> Point at a key and the card says where its door is. The door gets a gold pin on your map.", "<b>Kappa checker</b> under Items. It shows which Collector items you still need, and can tick them off from a screenshot of your streamer item case."] };
+st.lay.mate ??= true; st.lay.val ??= true; // buddies' quests, on unless switched off
+const APP = { v: "1.9.0", repo: 1512775409, news: ["<b>Valuable loose loot on the map.</b> Cyan dots mark spots where bitcoins, LEDX, graphics cards, keycards and the like can spawn. The raid panel lists the closest ones after each position screenshot. Pick what counts as valuable, or switch it off, under Route and layers.", "<b>Survived or died, by itself.</b> Field Kit reads the end screen after a raid and marks how it went. If it misses one, you can still click it here or in the raid history.", "<b>Your buddy on the map.</b> In a raid together, a red arrow shows where his last position screenshot was. You both need 1.9.0 and squad sync.", "<b>Trader levels from a screenshot.</b> Settings, Game, Trader levels. Buying and trade tips then go by your real levels.", "<b>Update notice.</b> Home tells you when a newer Field Kit is out.", "<b>Less to look after.</b> The packing list clears after each PMC raid, and your hotkeys and alert choices are backed up with your progress.", "<b>Fixed:</b> a kill count that isn't finished can't tick the objective, spots ticked by a position screenshot come off if you had to survive and didn't, the map no longer opens tiny when the photo can't download, and the item scanner copes with Tarkov's slashed zeros and long names on two lines."] };
 let D = null; // dataset
 let desktop = null;
 let prog = loadProg();
@@ -1690,7 +1692,7 @@ document.addEventListener("change", (e) => { const b = e.target.closest?.("[data
 const keysOwned = () => LS.get("keys." + st.mode, {});
 const hideBuilt = () => LS.get("hide." + st.mode, {});
 // Everything worth keeping besides quests: also written to the progress file, so a reinstall doesn't lose it
-const EXTRA = ["keys.regular", "keys.pve", "hide.regular", "hide.pve", "have.regular", "have.pve", "kappa.regular", "kappa.pve", "sales.regular", "sales.pve", "raids.regular", "raids.pve", "ins.regular", "ins.pve", "fenceRep", "ll.regular", "ll.pve", "level", "faction", "mode", "ccSlots", "ccAmulet", "look", "logo", "sync", "myName"];
+const EXTRA = ["keys.regular", "keys.pve", "hide.regular", "hide.pve", "have.regular", "have.pve", "kappa.regular", "kappa.pve", "sales.regular", "sales.pve", "raids.regular", "raids.pve", "ins.regular", "ins.pve", "fenceRep", "ll.regular", "ll.pve", "level", "faction", "mode", "ccSlots", "ccAmulet", "look", "logo", "sync", "myName", "mods", "key", "ghostKey", "priceKey", "scanKey", "miniKey", "raidWarn", "matchAlert", "scavAlert", "saleAlert", "insAlert", "vol", "sharePos"];
 const DATA_DIR = "TarkovFieldKit", DIR = "~/" + DATA_DIR;
 let progSaveT, fileReady = false;
 function backupObj() { const x = {}; for (const k of EXTRA) { const v = LS.get(k, null); if (v != null) x[k] = v; } return { v: 2, regular: LS.get("prog.regular", null), pve: LS.get("prog.pve", null), extra: x, xt: LS.get("xt", 0) }; }
@@ -1711,7 +1713,7 @@ function saveFile() {
 }
 function saveProg() { prog.t = Date.now(); LS.set("prog." + st.mode, prog); saveFile(); syncSoon(); }
 function setExtra(k, v) { LS.set(k, v); LS.set("xt", Date.now()); saveFile(); }
-function applyExtra(x) { for (const k of EXTRA) if (x && x[k] != null) LS.set(k, x[k]); st.level = LS.get("level", st.level); st.faction = LS.get("faction", st.faction); applyLook(); applyLogo().then(setIcons); }
+function applyExtra(x) { for (const k of EXTRA) if (x && x[k] != null) LS.set(k, x[k]); st.level = LS.get("level", st.level); st.faction = LS.get("faction", st.faction); for (const k of ["mods", "key", "ghostKey", "priceKey", "scanKey", "miniKey"]) st[k] = LS.get(k, st[k]); RAID.alert = LS.get("matchAlert", RAID.alert); applyLook(); applyLogo().then(setIcons); }
 async function loadProgFile() {
   if (!desktop?.fs) return;
   try {
@@ -1825,7 +1827,7 @@ const MARK = '<svg class="mk" viewBox="0 0 400 400" aria-hidden="true"><defs><cl
 const needsSetup = () => !LS.get("setupDone", false) && LS.get("mode", null) == null; // someone opening Field Kit for the first time
 function gate(kind, msg) {
   const g = $("#gate"), b = $("#gateBox");
-  if (!kind) { g.classList.remove("on"); if (st.tab === "map" && M.map) setTimeout(() => { M.map.invalidateSize(); if (M.needFit && M.map.getSize().x) { M.map.fitBounds(M.bounds); M.needFit = false; } }, 0); return; }
+  if (!kind) { g.classList.remove("on"); if (st.tab === "map" && M.map) setTimeout(() => { M.map.invalidateSize(); if (M.needFit && M.map.getSize().x) { M.map.fitBounds(M.bounds, { animate: false }); M.needFit = false; } }, 0); return; }
   g.classList.add("on");
   if (kind === "loading") b.innerHTML = `<h1>Loading Tarkov data</h1><p>Downloading maps, quests, items and prices from tarkov.dev. This takes about 20 seconds the first time. After that it opens instantly and updates in the background.</p><div class="bar2"><i id="gateBar"></i></div><div class="muted" id="gateStep">Starting…</div>`;
   else if (kind === "error") b.innerHTML = `<h1>Couldn't reach tarkov.dev</h1><p>${esc(msg || "")}</p><p>Check your internet connection, then try again.</p><button class="btn pri" id="gRetry">Try again</button>`;
@@ -1966,7 +1968,7 @@ function showTab(v) {
   for (const b of $$(".tab")) b.setAttribute("aria-selected", b.dataset.v === v);
   for (const s of $$(".view")) s.classList.toggle("on", s.id === "v-" + v);
   if (v === "map" && M.stale && D) { M.stale = 0; buildMap(); }
-  if (v === "map" && M.map) setTimeout(() => { M.map.invalidateSize(); if (M.needFit && M.map.getSize().x) { M.map.fitBounds(M.bounds); M.needFit = false; } if (M.layerRects == null && M.svgEl) { M.layerRects = measureLayerRects(M.svgEl, cfgFor(st.map)); if (M.layerRects) refloor(); } }, 0);
+  if (v === "map" && M.map) setTimeout(() => { M.map.invalidateSize(); if (M.needFit && M.map.getSize().x) { M.map.fitBounds(M.bounds, { animate: false }); M.needFit = false; } if (M.layerRects == null && M.svgEl) { M.layerRects = measureLayerRects(M.svgEl, cfgFor(st.map)); if (M.layerRects) refloor(); } }, 0);
   if (v === "ammo") drawChart();
   if (v === "items") $("#iSearch").focus({ preventScroll: true });
   if (v === "settings" && D) { renderSettings(); if (desktop?.window) desktop.window.getOptions().then((o) => { ovApplied = o.applied; refreshOvState().then(renderSettings); }).catch(() => {}); }
@@ -2164,11 +2166,11 @@ async function buildMap() {
   if (st.lay.labels) for (const lb of c.labels || []) {
     L.marker([lb.p[1], lb.p[0]], { interactive: false, keyboard: false, zIndexOffset: -1000, icon: L.divIcon({ className: "", iconSize: [0, 0], html: `<div class="area" style="transform:translate(-50%,-50%) rotate(${Number(lb.r) || 0}deg);font-size:${Math.max(70, Math.min(140, Number(lb.s) || 100))}%">${esc(lb.t)}</div>` }) }).addTo(mk("labels"));
   }
-  buildQuestLayer(); buildFindLayer(); buildKeyPins();
+  buildValLayer(); buildQuestLayer(); buildFindLayer(); buildKeyPins();
   applyFloor();
   for (const [k, g] of Object.entries(G)) if (groupOn(k)) g.addTo(map);
   renderLayers(); renderFloors(); renderRaid(); renderFind(); map.on("click", routeClick); routeMap(); if (st.mini) setTimeout(centerMini, 60);
-  M.me = null; if (LIVE.me && (LIVE.me.nn === st.map || cfgKey(LIVE.me.nn) === cfgKey(st.map))) showMe(false); else renderLiveChip();
+  M.mates = null; drawMates(); M.me = null; if (LIVE.me && (LIVE.me.nn === st.map || cfgKey(LIVE.me.nn) === cfgKey(st.map))) showMe(false); else renderLiveChip();
   if (st.focusQuest) {
     goFloor(M.search.filter((x) => x.k === "quest").map((x) => x.p));
     const lls = M.search.filter((x) => x.k === "quest").map((x) => x.ll);
@@ -2184,7 +2186,7 @@ async function buildMap() {
   });
 }
 function prettySwitch(n) { return String(n || "Switch").replace(/^switch_?/i, "").replace(/_/g, " ").replace(/\s+/g, " ").trim().slice(0, 60) || "Switch"; }
-function groupOn(k) { if (k === "find" || k === "keypin") return true; if (st.questOnly) return k === "quest" || k === "labels" || (k === "mate" && !!st.lay.mate); if (k.startsWith("loot:")) return !!st.loot[k.slice(5)]; return st.lay[k] !== false && st.lay[k] !== undefined ? !!st.lay[k] : false; }
+function groupOn(k) { if (k === "find" || k === "keypin") return true; if (st.questOnly) return k === "quest" || k === "labels" || ((k === "mate" || k === "val") && !!st.lay[k]); if (k.startsWith("loot:")) return !!st.loot[k.slice(5)]; return st.lay[k] !== false && st.lay[k] !== undefined ? !!st.lay[k] : false; }
 function questPtsFor(nn, filterId) {
   const keys = new Set([nn, cfgKey(nn)]);
   const out = [];
@@ -2198,6 +2200,18 @@ function questPtsFor(nn, filterId) {
 const MATE = "#ff2f3d", BOTH = "#ff7ad9";
 const dotHtml = (kind) => `<div style="width:${kind === "mate" ? 24 : 20}px;height:${kind === "mate" ? 24 : 20}px;border-radius:50%;background:${kind === "both" ? BOTH : "#ff9a3d"};border:${kind === "mate" ? "4px solid " + MATE : "2px solid #2a1600"};${kind === "mate" ? "box-shadow:0 0 0 1px #2a1600;" : ""}display:grid;place-items:center;font:800 13px/1 var(--f-h);color:#2a1600">!</div>`;
 // quest|objective -> who needs it, for the ones your buddies still have to do
+// where a buddy last took a position screenshot in the raid you're both in
+const mateSpot = (m) => { const l = m.l; if (!l || l.g !== st.mode || Date.now() - l.t > 20 * 60e3 || !inRaid() || !lastRaid || cfgKey(l.m) !== cfgKey(lastRaid.nn)) return null; const me = RAID.sid || ""; return l.r && me && l.r[0] !== "L" && me[0] !== "L" && l.r !== me ? null : l; };
+function drawMates() {
+  M.mates?.remove(); M.mates = null; if (!M.map || !D || !st.lay.mate) return; const c = cfgFor(st.map), g = L.layerGroup(); let add = c?.rot || 0; if (add === 90 || add === 270) add += 180; let n = 0;
+  for (const m of mates()) {
+    const l = mateSpot(m); if (!l || cfgKey(l.m) !== cfgKey(st.map)) continue; n++;
+    const min = Math.floor((Date.now() - l.t) / 60000), me = LIVE.me && cfgKey(LIVE.me.nn) === cfgKey(st.map) && LIVE.me.t > tsMs(RAID.start) - 60e3 ? LIVE.me.p : null, fl = c?.layers?.length ? floorName(l.p, c) : "";
+    const txt = [m.n, me ? metres(Math.hypot(me[0] - l.p[0], me[1] - l.p[1])) : "", fl, min < 1 ? "just now" : `${min} min ago`].filter(Boolean).join(" · ");
+    L.marker(pos(l.p), { zIndexOffset: 4500, opacity: min >= 5 ? 0.55 : 1, icon: L.divIcon({ className: "", iconSize: [30, 30], iconAnchor: [15, 15], html: `<svg width="30" height="30" viewBox="0 0 34 34" style="transform:rotate(${l.w + add}deg);filter:drop-shadow(0 0 3px #000)"><circle cx="17" cy="17" r="15" fill="rgba(255,47,61,.2)" stroke="${MATE}" stroke-width="1.5"/><path d="M17 4 L24 24 L17 20 L10 24 Z" fill="${MATE}" stroke="#fff" stroke-width="1.5" stroke-linejoin="round"/></svg>` }) }).bindTooltip(esc(txt), { permanent: true, direction: "bottom", offset: [0, 12], className: "matetip" }).addTo(g);
+  }
+  if (n) M.mates = g.addTo(M.map);
+}
 function mateObjs() { const out = new Map(); for (const b of buddies()) for (const id of b.a) (IDX.taskById[id]?.obj || []).forEach((o, oi) => { if (b.o?.[id]?.includes(oi)) return; const k = id + "|" + oi, l = out.get(k); if (!l) out.set(k, [b.n]); else if (!l.includes(b.n)) l.push(b.n); }); return out; }
 const mateKey = () => JSON.stringify(buddies().map((b) => [b.n, b.a, b.o]));
 function buildMateLayer(objs) {
@@ -2247,13 +2261,13 @@ function setQuestOnly(on) {
   renderLayers();
 }
 function setLayer(k, on) {
-  if (st.questOnly && k !== "quest" && k !== "labels" && k !== "mate") { st.questOnly = false; LS.set("questOnly", false); $("#questOnly").setAttribute("aria-pressed", false); for (const [kk, g] of Object.entries(M.groups)) if (M.map && kk !== k) { if (groupOn(kk)) g.addTo(M.map); else g.remove(); } }
+  if (st.questOnly && k !== "quest" && k !== "labels" && k !== "mate" && k !== "val") { st.questOnly = false; LS.set("questOnly", false); $("#questOnly").setAttribute("aria-pressed", false); for (const [kk, g] of Object.entries(M.groups)) if (M.map && kk !== k) { if (groupOn(kk)) g.addTo(M.map); else g.remove(); } }
   if (k.startsWith("loot:")) { st.loot[k.slice(5)] = on; LS.set("loot", st.loot); } else { st.lay[k] = on; LS.set("lay", st.lay); }
-  if (k === "mate" && M.map) { redrawQuests(); return floorMarkers(); }
+  if (k === "mate" && M.map) { drawMates(); redrawQuests(); return floorMarkers(); }
   const g = M.groups[k];
   if (k === "labels") return buildMap();
   if (g && M.map) on ? g.addTo(M.map) : g.remove();
-  if (k === "quest") renderFloors();
+  if (k === "quest") renderFloors(); if (k === "val") renderRaid();
 }
 function renderLayers() {
   const md = D.maps[st.map];
@@ -2265,14 +2279,16 @@ function renderLayers() {
     `<div class="collapse">Extracts & travel</div>` +
     row("pmc", "PMC extracts", "var(--pmc)", cnt("pmc")) + row("scav", "Scav extracts", "var(--scav)", cnt("scav")) + row("shared", "Co-op & shared", "var(--coop)", cnt("shared")) + row("transit", "Transits", "var(--tr)", cnt("transit")) +
     `<div class="collapse">Quests</div>` + row("quest", st.focusQuest ? "Selected quest" : "Active quest objectives", "var(--quest)", M.questCount || 0) + questListHtml() + ((l) => { if (!l.length) return ""; const who = l.length === 1 ? l[0] : "Your squad"; return row("mate", `${who}'s quests`, `#ff9a3d;box-shadow:0 0 0 3px ${MATE};margin:0 2px`, M.mateCount || 0) + (M.shared?.size ? `<div class="lrow sub" style="cursor:default"><span class="sw" style="background:${BOTH}"></span>You both need it</div>` : ""); })([...new Set(buddies().map((b) => b.n))]) +
+    `<div class="collapse">Loot to grab</div>` + row("val", "Valuable loose loot", VALC, (M.vals || []).length) + `<div class="lrow sub" style="cursor:default"><span style="flex:1" class="muted">Worth a slot, at least</span><select class="inp" id="valMin" aria-label="Show loose loot worth at least this much a slot" style="height:26px;width:86px;padding:0 6px;font-size:13px">${VALMINS.map((v) => `<option value="${v}"${v === valMin() ? " selected" : ""}>${short(v)}</option>`).join("")}</select></div>` +
     `<div class="collapse">Threats & spawns</div>` + row("boss", `Boss & guard spawns${bossN ? "" : " (none)"}`, "var(--boss)", cnt("boss")) + row("hazard", "Minefields & sniper zones", "var(--haz)", cnt("hazard")) + row("stw", "Mounted guns", "#ffab91", cnt("stw")) + row("spawnP", "PMC spawns", "var(--pmc)", cnt("spawnP")) + row("spawnS", "Scav spawns", "var(--scav)", cnt("spawnS")) +
     `<div class="collapse">Keys & interactables</div>` + row("keys", "Locked doors & containers", "var(--key)", cnt("keys")) + row("swi", "Switches", "#4dd0e1", cnt("swi")) + row("btr", "BTR stops", "#c0ca33", cnt("btr")) + row("labels", "Area names", "#777", "") +
     `<div class="collapse">Loot containers <span><a href="#" data-all="1" style="font-size:12px">all</a> · <a href="#" data-all="0" style="font-size:12px">none</a></span></div>` +
     lootNames.map((n) => row("loot:" + n, n, lootColor(n), M.lootCounts[n])).join("");
+  $("#valMin").addEventListener("change", (e) => { LS.set("valMin", +e.target.value); buildValLayer(); if (groupOn("val")) M.groups.val.addTo(M.map); applyFloor(); renderLayers(); renderRaid(); });
   for (const i of $$("#layers input")) i.addEventListener("change", () => { setLayer(i.dataset.k, i.checked); });
   for (const b of $$("#layers [data-qz]")) b.addEventListener("click", () => zoomQuest(b.dataset.qz));
   for (const b of $$("#layers [data-qo]")) b.addEventListener("click", (e) => { e.stopPropagation(); openQuest(b.dataset.qo); });
-  if (st.questOnly) for (const sec of $$("#layers .lrow")) { const k = sec.querySelector("input")?.dataset.k; if (k && k !== "quest" && k !== "labels" && k !== "mate") sec.style.opacity = 0.45; }
+  if (st.questOnly) for (const sec of $$("#layers .lrow")) { const k = sec.querySelector("input")?.dataset.k; if (k && k !== "quest" && k !== "labels" && k !== "mate" && k !== "val") sec.style.opacity = 0.45; }
   for (const a of $$("#layers [data-all]")) a.addEventListener("click", (e) => { e.preventDefault(); const on = a.dataset.all === "1"; for (const n of lootNames) setLayer("loot:" + n, on); renderLayers(); });
 }
 function renderFloors() {
@@ -2474,7 +2490,7 @@ function renderRaid() {
     `<div style="display:flex;justify-content:space-between;align-items:center;margin:6px 0 2px"><span class="dim" style="font-size:12px">${me ? "Extracts by distance from you" : "Extracts (screenshot to sort by distance)"}</span><span class="seg" style="transform:scale(.85);transform-origin:right"><button data-side="pmc" aria-pressed="${side === "pmc"}" style="height:26px">PMC</button><button data-side="scav" aria-pressed="${side === "scav"}" style="height:26px">Scav</button></span></div>` +
     `<div>${rows.slice(0, 12).map(({ e, d }) => { const fl = exFlags(e); return `<button class="exrow" data-ex="${esc(e.n)}" style="display:flex;align-items:center;gap:6px;width:100%;background:none;border:0;padding:3px 0;text-align:left;font-size:13px">${arrowFor(e)}<span class="sw" style="background:${FCOL[e.f === "pmc" ? "pmc" : e.f === "scav" ? "scav" : "shared"]};width:8px;height:8px"></span><span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(e.n)}${fl.length ? ` <span class="muted">· ${esc(fl.join(", "))}</span>` : ""}</span>${d != null ? `<span class="num dim">${Math.round(d)} m</span>` : ""}</button>`; }).join("") || `<div class="muted" style="font-size:13px">No extracts listed</div>`}</div>` + transitHtml(md, me, ok) +
     (need.length ? `<div style="margin-top:6px;font-size:12px" class="dim">Keys for your quests here</div>${need.slice(0, 6).map((k) => `<div style="font-size:13px;display:flex;justify-content:space-between;gap:8px"><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(k.g)}</span><span style="flex:none;color:${k.have ? "var(--pmc)" : "var(--need)"}">${k.have ? "have" : "need"}</span></div>`).join("")}` : "") +
-    thr("Bosses", boss) + thr("Also here", squads);
+    valNear(me) + thr("Bosses", boss) + thr("Also here", squads);
   $$("#raid [data-side]").forEach((b) => b.addEventListener("click", () => { RAID.side = b.dataset.side; LS.set("raidSide", RAID.side); renderRaid(); }));
   $$("#raid [data-tr]").forEach((b) => b.addEventListener("click", () => { const s2 = M.search.find((x) => x.k === "transit" && x.label === b.dataset.tr); if (s2) focusSpot(s2); }));
   $$("#raid [data-ex]").forEach((b) => b.addEventListener("click", () => { const s2 = M.search.find((x) => x.label === b.dataset.ex && /extract/i.test(x.sub || "")); if (s2) focusSpot(s2); }));
@@ -2797,7 +2813,7 @@ function renderRaidLog() {
   <div class="tiles">${tile("Raids", fmt(l.length), scav ? `${fmt(l.length - scav)} PMC, ${fmt(scav)} Scav` : "all PMC")}${tile("Time in raid", fmtDur(sec), l.length ? `${fmtDur(sec / Math.max(1, l.filter(raidLen).length))} average` : "none yet")}${tile("Survived", marked.length ? Math.round((ok / marked.length) * 100) + "%" : "—", marked.length ? `${fmt(ok)} of ${plural(marked.length, "marked raid")}` : "mark raids below")}${tile("Flea sales", sales.length ? rub(sales.reduce((a, s) => a + saleValue(s), 0)) : "0 ₽", plural(sales.length, "sale"))}</div>
   <div class="rcols"><section class="hcard rlist">${Object.keys(nights).sort((a, b) => b - a).map((n) => { const x = nights[n]; return `<div class="kgrp"><span>${esc(nightName(+n))}</span><span class="num">${plural(x.length, "raid")} · ${fmtDur(x.reduce((a, r) => a + raidLen(r), 0))}${money[n] ? ` · flea ${rub(money[n])}` : ""}</span></div>` + x.slice().reverse().map(row).join(""); }).join("") || `<div class="empty">No raids in this stretch.</div>`}</section>
   <section class="hcard"><header><h2>By map</h2></header><div class="rank plain">${top.map(([m, x]) => `<div class="rk"><span>${esc(mapName(m))}</span><span class="b"><i style="width:${Math.round((x.n / max) * 100)}%"></i></span><span class="n">${x.n}</span><small class="muted">${x.t ? fmtDur(x.sec / x.t) + " average" : ""}${x.mk ? `${x.t ? " · " : ""}survived ${x.ok} of ${x.mk}` : ""}</small></div>`).join("") || `<div class="muted" style="font-size:13px">Nothing yet.</div>`}</div></section></div>
-  <p class="muted" style="font-size:13px;margin:0">Raids, times and insurance come from the game's logs. The logs don't say if you made it out, so that part is yours to click. Time runs from spawning in to being back in the menu, including watching teammates.</p>`;
+  <p class="muted" style="font-size:13px;margin:0">Raids, times and insurance come from the game's logs. The logs don't say if you made it out, so that comes from the end screen while the item scanner or auto-ticking is on. Click it yourself if one is missing or wrong. Time runs from spawning in to being back in the menu, including watching teammates.</p>`;
   $("#v-home").scrollTop = top0;
   $("#rBack").addEventListener("click", () => { closeRaidLog(); showTab("home"); $("#v-home").scrollTop = 0; });
   $$("#homeBody [data-rg]").forEach((b) => b.addEventListener("click", () => { HOME.range = b.dataset.rg; LS.set("raidRange", HOME.range); renderRaidLog(); }));
@@ -2883,11 +2899,12 @@ function renderHome() {
     ((l) => (l.length ? `<button class="hr" data-hi="kappa"><span>Collector items</span><b class="num">${l.filter((x) => x.has).length} of ${l.length}</b></button>` : ""))(kapRows()) + [["ac", "Tracked", ac], ["av", "Ready to pick up", av], ["dn", "Finished", dn]].map(([v, l, n]) => `<button class="hr" data-hq="${v}"><span>${l}</span><b class="num">${fmt(n)}</b></button>`).join("") + `</section>`;
   const szn = st.mode === "regular" && LOGS.pvpFrom === "season", news = LS.get("seenPatch", "") === PATCH.v ? "" : `<section class="hcard new14"><header><h2>New in patch 1.4</h2><button class="lnk" id="hNews">Got it</button></header><ul>${(szn ? ["<b>No insurance</b> from traders this season, unless you have the Peacekeeper's Insurance modifier.", "<b>Flea opens after Peacekeeper's global task</b>, and everything on it sells in euros.", "<b>Extract rules changed</b> on Ground Zero, Interchange, Customs, Woods, Shoreline, Lighthouse and Streets. Some open late, are solo only, or belong to UNTAR.", "<b>Vehicle extracts cost euros</b> and no longer raise Fence reputation."] : []).concat(["<b>End of the Line</b> is the new bunker map, with the boss Povodyr. To start its task line, reach loyalty level 2 with Jaeger and contact the port garrison by intercom in the Tour story chapter.", "<b>Peacekeeper takes euros now</b>, with some offers still in dollars.", "<b>Groups are 4 players at most.</b>", "<b>Battle Pass documents</b> count in PvE and PvP alike, with one daily limit shared between them."]).map((x) => `<li>${x}</li>`).join("")}</ul></section>`;
   const fresh = LS.get("seenApp", "") === APP.v ? "" : `<section class="hcard new14"><header><h2>New in Field Kit ${APP.v}</h2><button class="lnk" id="hApp">Got it</button></header><ul>${APP.news.map((x) => `<li>${x}</li>`).join("")}</ul></section>`;
-  $("#homeBody").innerHTML = hero + `<div class="hgrid">${holdCard()}${fresh}${news}${timers}${raidCard()}${insCard()}${flea}${hide}${qc}</div><div class="crew">${logoImg() || SHIELD}</div>`;
+  $("#homeBody").innerHTML = hero + `<div class="hgrid">${newerCard()}${holdCard()}${fresh}${news}${timers}${raidCard()}${insCard()}${flea}${hide}${qc}</div><div class="crew">${logoImg() || SHIELD}</div>`;
   if (nn) engrave(nn);
   const toItems = (m) => { I.mode = m; showTab("items"); renderItemModes(); renderItemList(); $("#isplit").classList.remove("showd"); };
   const on = (sel, fn) => $$("#homeBody " + sel).forEach((b) => b.addEventListener("click", () => fn(b)));
-  on("[data-out]", (b) => { settle(b.dataset.out === "1", (h) => h.asked); renderHome(); });
+  on("[data-out]", (b) => { const out = b.dataset.out === "1", key = "raids." + st.mode, all = LS.get(key, []), of = new Set(AT.hold.filter((h) => h.asked && h.mode === st.mode).map((h) => tsMs(h.raid))); for (const r of all) if (r.t && of.has(r.t) && !r.r) r.r = out ? "s" : "d"; setExtra(key, all); settle(out, (h) => h.asked); renderHome(); });
+  on("#hNewer", () => { LS.set("hideVer", newer()?.v || ""); renderHome(); });
   on("#hApp", () => { LS.set("seenApp", APP.v); renderHome(); });
   on("#hNews", () => { LS.set("seenPatch", PATCH.v); renderHome(); });
   on("[data-hgo]", (b) => { if (b.dataset.hgo === "plan") { PLAN.map = nn; LS.set("planMap", nn); dirtyTabs.add("plan"); showTab("plan"); } else { const change = st.map !== nn || st.focusQuest; st.focusQuest = null; if (change) { st.map = nn; LS.set("map", nn); st.floor = null; renderMapPick(); } showTab("map"); if (change) buildMap(); } });
@@ -2941,15 +2958,18 @@ async function dbCall(path, method, file) {
 // what the others get: your name, the quests you're on, and how far along each one is
 function syncMine() {
   const one = (mode) => { const p = mode === st.mode ? prog : fixProg(LS.get("prog." + mode, null)), a = Object.keys(p.active).filter((id) => p.active[id] && !p.done[id]).slice(0, 300), o = {}, c = {}; for (const id of a) { if (p.obj[id]?.length) o[id] = p.obj[id]; if (p.cnt[id]) c[id] = p.cnt[id]; } return { a, o, c }; };
-  return { v: 1, av: APP.v, n: LS.get("myName", "") || "Buddy", pve: one("pve"), regular: one("regular") };
+  const me = LIVE.me, here = me && LS.get("sharePos", true) && inRaid() && lastRaid && cfgKey(me.nn) === cfgKey(lastRaid.nn) && me.t > tsMs(RAID.start) - 60e3 ? { m: me.nn, p: me.p.map((x) => Math.round(x * 10) / 10), w: Math.round(me.yaw || 0), t: me.t, r: RAID.sid || "", g: st.mode } : undefined;
+  return { v: 1, av: APP.v, l: here, n: LS.get("myName", "") || "Buddy", pve: one("pve"), regular: one("regular") };
 }
 function fixMate(id, j, t) {
   const one = (x) => { const a = (Array.isArray(x?.a) ? x.a : []).filter((q) => /^[0-9a-z]{1,40}$/i.test(q)).slice(0, 300), o = {}, c = {}; for (const q of a) { if (Array.isArray(x.o?.[q])) o[q] = x.o[q].filter(Number.isInteger).slice(0, 60); if (x.c?.[q] && typeof x.c[q] === "object") { c[q] = {}; for (const [k, n] of Object.entries(x.c[q]).slice(0, 60)) if (/^\d{1,2}$/.test(k) && n > 0) c[q][k] = Math.floor(+n) || 0; } } return { a, o, c }; };
-  return { id, av: /^\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(j.av) ? j.av : "", n: String(j.n || "Buddy").slice(0, 20), t: Math.min(Date.now(), Number(t) || 0), pve: one(j.pve), regular: one(j.regular) };
+  const l = j.l, ok = l && /^[a-z0-9-]{1,40}$/.test(l.m) && Array.isArray(l.p) && l.p.length === 3 && l.p.every((x) => Number.isFinite(x) && Math.abs(x) < 5000) && Number.isFinite(l.w) && Number.isFinite(l.t);
+  const loc = ok ? { m: l.m, p: l.p, w: l.w, t: Math.min(Date.now(), l.t), r: String(l.r || "").slice(0, 80), g: l.g === "pve" ? "pve" : "regular" } : null;
+  return { id, l: loc, av: /^\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(j.av) ? j.av : "", n: String(j.n || "Buddy").slice(0, 20), t: Math.min(Date.now(), Number(t) || 0), pve: one(j.pve), regular: one(j.regular) };
 }
 const mates = () => (SYNC.cfg ? LS.get("syncMates", []) : []);
 async function syncNow(loud) {
-  clearTimeout(SYNC.t); if (!SYNC.cfg) return; SYNC.t = setTimeout(syncNow, SYNC.fails > 3 ? 5 * 60e3 : 60e3);
+  clearTimeout(SYNC.t); if (!SYNC.cfg) return; SYNC.t = setTimeout(syncNow, SYNC.fails > 3 ? 5 * 60e3 : D && inRaid() && mates().some((m) => Date.now() - m.t < 15 * 60e3 && m.av && semver(m.av) >= semver("1.9.0")) ? 12e3 : 60e3); // quicker in a raid with a buddy around
   if (SYNC.busy || !desktop?.childProcess || (await permState()) !== "granted" || !fileReady) return;
   SYNC.busy = true; const cfg = SYNC.cfg, before = SYNC.err;
   try {
@@ -2961,7 +2981,7 @@ async function syncNow(loud) {
     }
     const all = JSON.parse(await dbCall(room)) || {}, l = []; if (SYNC.cfg !== cfg) return;
     for (const [id, e] of Object.entries(all).slice(0, 12)) { if (id === cfg.id || !e?.d || Date.now() - e.t > 30 * 864e5) continue; try { l.push(fixMate(id, await unseal(e.d), e.t)); } catch {} }
-    l.sort((a, b) => (a.id < b.id ? -1 : 1)); const old = JSON.stringify(LS.get("syncMates", [])), gone = LS.get("syncMates", []), fresh = JSON.stringify(l) !== old; LS.set("syncMates", l);
+    l.sort((a, b) => (a.id < b.id ? -1 : 1)); const bare = (x) => JSON.stringify(x.map((m) => ({ ...m, l: 0, t: 0 }))), gone = LS.get("syncMates", []), fresh = bare(l) !== bare(gone); LS.set("syncMates", l); drawMates();
     for (const m of l) if (!gone.some((x) => x.id === m.id)) toast(`Linked with ${m.n}`, 5000);
     SYNC.at = Date.now(); SYNC.err = ""; SYNC.fails = 0; if (fresh) syncChanged(); else if (before || loud) syncRedraw();
   } catch (e) {
@@ -2972,6 +2992,21 @@ function syncSoon() { if (!SYNC.cfg) return; clearTimeout(SYNC.t); SYNC.t = setT
 // don't redraw a form somebody is typing in
 function syncRedraw() { if (st.tab === "plan" && D && !document.activeElement?.closest?.("#planBody input")) renderPlan(); }
 function syncChanged() { if (M.map && D && M.mateKey !== mateKey()) { redrawQuests(); runRoute(); } homeChanged(); dirtyTabs.add("plan"); if (st.tab === "plan") { if (!document.activeElement?.closest?.("#planBody input")) renderTab("plan"); } if (st.tab === "items" && D) { renderItemList(); if (I.sel) renderItemDetail(); } }
+// is there a newer Field Kit? Only the version file of the public release is read
+const semver = (v) => (/^\d{1,4}\.\d{1,4}\.\d{1,4}$/.test(v) ? v.split(".").reduce((a, x) => a * 1e4 + +x, 0) : 0);
+const newer = () => { const n = LS.get("newVer", null); return n && semver(n.v) > semver(APP.v) ? n : null; };
+async function checkNewer() {
+  if (!desktop?.childProcess || (await permState()) !== "granted") return;
+  try {
+    const j = JSON.parse(await curlRun(["-fL", "--max-filesize", "200000", "-H", "Accept: application/vnd.github.raw+json", `https://api.github.com/repositories/${APP.repo}/contents/version.json`]));
+    if (!semver(j.version)) return; LS.set("newVer", { v: j.version, notes: String(j.notes || "").slice(0, 300) });
+    if (newer()) { homeChanged(); if (!inRaid() && LS.get("toldVer", "") !== j.version) { LS.set("toldVer", j.version); toast(`Field Kit ${j.version} is out. See Home.`, 8000); } }
+  } catch (e) { console.warn("version check", e); }
+}
+function newerCard() {
+  const n = newer(); if (!n || LS.get("hideVer", "") === n.v) return "";
+  return `<section class="hcard new14" id="newVer"><header><h2>Field Kit ${esc(n.v)} is out</h2><button class="lnk" id="hNewer">Hide</button></header>${n.notes ? `<p style="margin:0 0 8px">${esc(n.notes)}</p>` : ""}<p class="muted" style="margin:0;font-size:13px">You're on ${APP.v}. Right-click Field Kit in the tray, choose Exit, open it again and click Allow. Still on ${APP.v} after that? Ask Claude to update your Tarkov Field Kit from GitHub, then do it once more.</p></section>`;
+}
 function setSync(c) { SYNC.cfg = c; SYNC.keys = null; SYNC.sent = ""; SYNC.err = ""; SYNC.at = 0; SYNC.fails = 0; LS.set("syncMates", []); setExtra("sync", c); squadChip(); syncChanged(); if (c) syncNow(true); else clearTimeout(SYNC.t); }
 // top bar: a green dot when your buddy's app has checked in lately
 function squadChip() {
@@ -3007,11 +3042,12 @@ function syncHtml() {
     ${SYNC.form ? `<div style="margin-top:10px;font-size:14px">Paste your Firebase Realtime Database address. Only the person starting the squad needs this.<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px"><input class="inp" id="syUrl" placeholder="https://my-project-default-rtdb.firebaseio.com" autocomplete="off" style="flex:1 1 240px;width:auto"><button class="btn pri" id="syUrlGo">Start</button></div></div>` : ""}`;
   const st1 = SYNC.err ? `<span style="color:var(--bad)">${esc(SYNC.err)}</span>` : SYNC.at ? (l.length ? `<span style="color:var(--pmc)">Linked with ${esc(l.map((m) => m.n).join(", "))}.</span> <span class="muted">Swaps about once a minute.${l.filter((m) => m.av && m.av !== APP.v).map((m) => ` ${esc(m.n)} is on version ${m.av}, you're on ${APP.v}.`).join("")}</span>` : `<span style="color:var(--pmc)">Connected.</span> Nobody else is here yet. Send your buddy the squad code.`) : `<span class="muted">Connecting…</span>`;
   return `<b>Squad sync</b><div style="margin:4px 0 10px;font-size:14px">${st1}</div>${nm}<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn pri" id="syCopy">Copy squad code</button><button class="btn" id="syNow">Sync now</button><button class="btn" id="syLeave">Leave squad</button></div>
-    ${SYNC.show ? `<textarea class="inp" readonly style="margin-top:8px" aria-label="Squad code">${esc(syncCode())}</textarea>` : ""}<p class="muted" style="margin:8px 0 0;font-size:13px">Shares your game name, the quests you're on and how far along they are, encrypted. Anyone with the squad code can join, so only send it to people you play with.</p>`;
+    ${SYNC.show ? `<textarea class="inp" readonly style="margin-top:8px" aria-label="Squad code">${esc(syncCode())}</textarea>` : ""}<p class="muted" style="margin:8px 0 0;font-size:13px">Shares your game name, the quests you're on and how far along they are, encrypted. Anyone with the squad code can join, so only send it to people you play with.</p><label class="lrow" style="padding:8px 0 0"><input type="checkbox" id="syPos"${LS.get("sharePos", true) ? " checked" : ""}> <span>Show my squad where I am in a raid <span class="muted">(my last position screenshot)</span></span></label>`;
 }
 function bindSync() {
   const save = () => LS.set("myName", $("#syName").value.trim().slice(0, 20)), named = () => { save(); if (LS.get("myName", "")) return true; toast("Type your game name first, so your buddy knows who it is"); $("#syName").focus(); return false; };
   $("#syName").addEventListener("change", () => { save(); syncSoon(); });
+  $("#syPos")?.addEventListener("change", (e) => { setExtra("sharePos", e.target.checked); syncSoon(); });
   $("#syNew")?.addEventListener("click", () => { save(); SYNC.form = !SYNC.form; renderPlan(); if (SYNC.form) $("#syUrl").focus(); });
   const start = () => { if (!named()) return; const u = cleanHost($("#syUrl").value); if (!u) { toast("That isn't a Realtime Database address. It ends in firebaseio.com or firebasedatabase.app", 6000); return; } SYNC.form = null; document.activeElement?.blur(); setSync({ u, k: b64(crypto.getRandomValues(new Uint8Array(32))), id: newId() }); };
   const join = () => { if (!named()) return; const c = readSyncCode($("#syJoin").value); if (!c) { toast(/TFK1\./.test($("#syJoin").value) ? "That's a one-time quest code. It goes in the box further down" : "That isn't a squad code. It starts with TFKS1", 6000); return; } SYNC.form = null; document.activeElement?.blur(); setSync({ ...c, id: newId() }); };
@@ -3696,6 +3732,49 @@ function bindHidPanel() {
   });
 }
 
+// ============================== TRADER LEVELS FROM A SCREENSHOT (asks Claude to read it; nothing changes until you press Save) ==============================
+const LLV = { busy: false, msg: "", rows: null, same: 0, at: 0 }, LL_TRADERS = ["prapor", "therapist", "skier", "peacekeeper", "mechanic", "ragman", "jaeger"];
+const llDraw = () => { if (st.tab === "settings") { const v = $("#v-settings"), y = v.scrollTop; renderSettings(); v.scrollTop = y; } };
+async function readTraders(getShots) {
+  if (LLV.busy || !SCAN.sample || !SCAN.img || !D) return;
+  LLV.busy = true; LLV.rows = null; LLV.msg = "Reading your screenshot…"; llDraw();
+  try {
+    const mode = st.mode, shots = await getShots(), got = {}, list = LL_TRADERS.map((nn, i) => `${i}: ${traderName(nn)}`).join("\n"); let bad = 0, why = null;
+    for (const x of shots) try {
+      const tiles = await tilesFrom(x.blob);
+      const res = await SCAN.sample.json(`The attached image${tiles.length > 1 ? "s are overlapping tiles of ONE screenshot" : " is a screenshot"} from the game Escape from Tarkov. If it shows the traders, or one trader's own screen, say which loyalty level the player HAS with each trader. Traders (index: name):\n\n${list}\n\nRules:\n- The loyalty level is a number from 1 to 4, usually shown as a Roman numeral (I, II, III, IV) by the trader's portrait. The highest level may be shown as a crown: that is 4.\n- Don't confuse it with the trader's reputation (like 0.45), the money spent, the player's own level, or the requirements for the NEXT loyalty level.\n- Report a trader only if you can read both who it is and the current level. A locked trader is left out.\n- Never guess.\n\nReply with only a JSON array like [{"i": 3, "level": 2}]. If no trader levels are readable, reply [].`, { images: tiles, cache: false, modelTier: "default" });
+      for (const r of Array.isArray(res) ? res : []) { const nn = LL_TRADERS[Number(r?.i)], l = Number(r?.level); if (r?.i != null && nn && Number.isInteger(l) && l >= 1 && l <= 4) got[nn] = l; }
+    } catch (e) { if (["not_granted", "sampling_disabled", "rate_limited"].includes(e?.code)) throw e; bad++; why = e; }
+    if (bad === shots.length) throw why;
+    if (mode !== st.mode) throw new Error("You switched game mode while it was reading. Try again.");
+    const saved = LS.get("ll." + mode, {}), ids = Object.keys(got).sort((a, b) => LL_TRADERS.indexOf(a) - LL_TRADERS.indexOf(b)), miss = LL_TRADERS.filter((nn) => !got[nn]);
+    LLV.same = ids.filter((nn) => saved[nn] === got[nn]).length; LLV.at = Math.max(0, ...shots.map((x) => x.t || 0));
+    LLV.rows = ids.filter((nn) => saved[nn] !== got[nn]).map((nn) => ({ nn, l: got[nn], was: saved[nn] || 0, on: true }));
+    LLV.msg = !ids.length ? "Couldn't read any trader levels. Open the traders screen so everyone's portrait and level show, then take the screenshot." : `${LLV.rows.length ? "" : "These already match what's saved. "}${miss.length ? "Didn't see " + miss.map(traderName).join(", ") + "." : ""}`.trim();
+    if (!LLV.rows.length) { LLV.rows = null; if (ids.length && LLV.at) LS.set("llShotAt", LLV.at); }
+  } catch (e) {
+    const code = e && e.code;
+    LLV.msg = code === "not_granted" || code === "sampling_disabled" ? "Claude isn't allowed for this app, so it can't read screenshots." : code === "rate_limited" ? "Too many reads just now. Try again in a minute." : (e && e.message) || "Couldn't read that.";
+  } finally { LLV.busy = false; llDraw(); }
+}
+function llPanel() {
+  if (!SCAN.sample || !SCAN.img || !D) return "";
+  const dis = LLV.busy ? " disabled" : "";
+  return `<div style="margin-top:12px"><div class="muted" style="font-size:13px;margin:0 0 8px">To read them: open the traders screen in Tarkov, press Tarkov's screenshot key, then press Read. The picture goes to Claude to be read. Read again after a trader levels up.</div><div style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn" id="llRead"${dis}>Read my trader levels</button><button class="btn" id="llPick"${dis}>Pick a picture</button><input type="file" id="llFile" accept="${esc((SCAN.types || []).join(","))}" multiple hidden></div>${LLV.msg ? `<div style="margin-top:8px">${esc(LLV.msg)}</div>` : ""}` +
+    (LLV.rows ? `<div style="margin-top:10px">${LLV.rows.map((x, i) => `<label class="lrow"><input type="checkbox" data-llr="${i}"${x.on ? " checked" : ""}> <span style="flex:1">${esc(traderName(x.nn))}</span><span class="num">${x.was ? "LL" + x.was : `Auto (${traderLL0(x.nn)})`} → <b>LL${x.l}</b></span></label>`).join("")}<div style="display:flex;gap:6px;margin-top:8px"><button class="btn pri" id="llSave">Save these levels</button><button class="btn" id="llNo">Cancel</button></div></div>` : "") + `</div>`;
+}
+function bindLl() {
+  $("#llRead")?.addEventListener("click", () => readTraders(() => recentShots(2, "llShotAt", "Open the traders screen in game, press")));
+  $("#llPick")?.addEventListener("click", () => $("#llFile").click());
+  $("#llFile")?.addEventListener("change", (e) => { const f = [...(e.target.files || [])].slice(0, 4); if (f.length) readTraders(async () => f.map((blob) => ({ blob }))); });
+  $$("[data-llr]").forEach((c) => c.addEventListener("change", () => (LLV.rows[+c.dataset.llr].on = c.checked)));
+  $("#llNo")?.addEventListener("click", () => { LLV.rows = null; LLV.msg = ""; llDraw(); });
+  $("#llSave")?.addEventListener("click", () => {
+    const m = LS.get("ll." + st.mode, {}), take = LLV.rows.filter((x) => x.on); for (const x of take) m[x.nn] = x.l; setExtra("ll." + st.mode, m);
+    if (LLV.at) LS.set("llShotAt", LLV.at); LLV.rows = null; LLV.msg = `Saved ${plural(take.length, "trader")}.`; playerChanged(); llDraw();
+  });
+}
+
 // ============================== KAPPA CHECKER (quests left, and the Collector items; ticks them off from a screenshot of the case they're in) ==============================
 const KAP = { busy: false, msg: "", found: null, same: 0, at: 0 };
 function setKap(ids, on) { const g = kapGot(), t = collector(); for (const id of ids) if (on) g[id] = 1; else { delete g[id]; const x = kapRows().find((y) => y.id === id); if (x && objDone(t.id, x.oi)) { setObj(t.id, x.oi, false); saveProg(); } } setExtra("kappa." + st.mode, g); homeChanged(); dirtyTabs.add("quests"); }
@@ -3749,8 +3828,11 @@ function bindKappa() {
 // ============================== OBJECTIVES THAT TICK THEMSELVES (the scanner's helper reads the game's pop-ups in the bottom right corner) ==============================
 // log: what the pop-ups said, so a miss can be looked into. hold: ticks that only count once you're out of the raid alive
 const AT = { on: LS.get("autoTick", true), log: LS.get("popLog", []), hold: LS.get("popHold", []), said: "" };
+// the game loads your profile again before it shows the end screens, so the log says the raid is over a little before they're up
+const JUST = 150e3, justEnded = () => !!RAID.start && !!RAID.end && RAID.end > RAID.start && Date.now() - tsMs(RAID.end) < JUST;
+const raidRec = (raid) => LS.get("raids." + st.mode, []).find((x) => x.t && x.t === tsMs(raid));
 function tellWatch() { // called every few seconds, so only when something changed
-  const raid = AT.on && inRaid(), w = JSON.stringify({ cmd: "watch", on: raid, ends: raid && AT.hold.some((h) => h.raid === RAID.start) });
+  const raid = !!D && inRaid(), over = !!D && !raid && justEnded(), w = JSON.stringify({ cmd: "watch", on: AT.on && raid, ends: raid || (over && !raidRec(RAID.start)?.r), fast: over || (raid && AT.hold.some((h) => h.raid === RAID.start)) });
   if (w !== AT.said && SCN.state === "ready") { AT.said = w; scanSay(JSON.parse(w)); }
 }
 function setAutoTick(on) { AT.on = on; LS.set("autoTick", on); SCN.tries = 0; if (on) startScan(); else if (!SCN.on) stopScan(); tellWatch(); renderSettings(); }
@@ -3763,7 +3845,9 @@ function openObjs(nn) {
 }
 const wordNear = (a, b) => a.c === b.c || (!a.num && !b.num && a.c.length > 4 && Math.abs(a.c.length - b.c.length) < 3 && Math.max(offBy(a.c, b.c), offBy(b.c, a.c)) <= (a.c.length < 8 ? 1 : 2));
 // which objective is this pop-up about? Only ever an answer when there's no doubt
-function matchPop(lines, nn) {
+const COUNTER = /^\W*([\dOolISB]{1,4})\s*\/\s*([\dOolISB]{1,4})\W*$/, countOf = (x) => { const m = String(x).trim().match(COUNTER), n = (t) => +t.replace(/[Oo]/g, 0).replace(/[lI]/g, 1).replace(/S/g, 5).replace(/B/g, 8); return m && /\d/.test(m[0]) ? [n(m[1]), n(m[2])] : null; };
+// counts: "7/15" on a line of its own. It only matters for an objective that asks for more than one
+function matchPop(lines, nn, counts = []) {
   const text = lines.join(" "), tw = wordsOf(text), c = canon(text), all = openObjs(nn), has = (w) => tw.some((x) => wordNear(w, x));
   if (/\bfail/i.test(text)) return { why: "It says something failed" };
   const part = text.match(/(\d+)\s*\/\s*(\d+)/); if (part && +part[1] < +part[2]) return { why: "Not finished yet" };
@@ -3772,6 +3856,8 @@ function matchPop(lines, nn) {
   const alike = (a, b) => a.w.filter((w) => b.w.some((v) => wordNear(w, v))).length >= 0.6 * Math.min(a.w.length, b.w.length), full = got.filter((x) => x.ok || x.cut), best = full.filter((x) => (x.cut ? !got.some((y) => y !== x && alike(x, y) && y.run >= x.run) : true)).filter((x) => x.cut || !full.some((y) => y !== x && y.ok && alike(x, y) && (y.miss < x.miss || (y.miss === x.miss && !(c.includes(canon(x.t.n)) && !c.includes(canon(y.t.n)))))));
   const hit = best.filter((x) => !x.done), own = new Set(best.flatMap((x) => x.w.map((w) => w.c)));
   if (best.length && !hit.length) return { why: "" }; // ticked already
+  const open = hit.find((x) => x.o.c > 1 && (counts.find((n) => n[1] === x.o.c) || counts[0] || [1, 1])[0] < (counts.find((n) => n[1] === x.o.c) || counts[0] || [1, 1])[1]);
+  if (open) return { why: "Not finished yet" };
   if (hit.length) return tw.some((w) => /^(new|recelved|started|added|updated)$/.test(w.c) && !own.has(w.c)) ? { why: "It's about a new objective" } : { hit };
   if (full.length) return { why: "It could be more than one objective" };
   // only the quest's name and that something on it is done: fine if there's just one thing left to do here
@@ -3779,26 +3865,37 @@ function matchPop(lines, nn) {
   const named = [...new Set(all.map((x) => x.t))].filter((t) => { const n = canon(t.n); return n.length > 4 && offBy(n, c) <= Math.floor(n.length / 9); }), q = named.filter((t) => !named.some((v) => v !== t && canon(v.n).includes(canon(t.n))));
   if (q.length !== 1) return { why: q.length ? "It could be more than one quest" : "" };
   if (AT.just?.id === q[0].id && Date.now() - AT.just.t < 20e3) return { why: "" }; // the same pop-up again
-  const left = all.filter((x) => x.t === q[0] && !x.done); return left.length === 1 ? { hit: left } : { why: `${q[0].n} has ${left.length} objectives left on this map, and it doesn't say which` };
+  const left = all.filter((x) => x.t === q[0] && !x.done); if (left.length === 1 && left[0].o.c > 1 && counts.some((n) => n[0] < n[1])) return { why: "Not finished yet" }; return left.length === 1 ? { hit: left } : { why: `${q[0].n} has ${left.length} objectives left on this map, and it doesn't say which` };
 }
 function onPop(lines) {
   if (!AT.on || !inRaid() || !lastRaid) return;
   const l = lines.map((x) => x.trim()).filter((x) => (x.match(/[a-z]{3,}/gi) || []).length); if (l.join(" ").split(/\s+/).filter((w) => /[a-z]{3,}/i.test(w)).length < 2) return;
-  const r = matchPop(l, lastRaid.nn), said = l.join(" / ").slice(0, 300), did = r.hit ? "Ticked: " + r.hit.map((x) => x.o.d).join("; ") : r.why;
+  const r = matchPop(l, lastRaid.nn, lines.map(countOf).filter(Boolean)), said = l.join(" / ").slice(0, 300), did = r.hit ? "Ticked: " + r.hit.map((x) => x.o.d).join("; ") : r.why;
   if (AT.log[0]?.s !== said || (did && AT.log[0].d !== did)) { AT.log = [{ t: Date.now(), s: said, d: did || "" }, ...AT.log].slice(0, 60); LS.set("popLog", AT.log); }
   if (!r.hit) return;
   AT.just = { id: r.hit[0].t.id, t: Date.now() };
   withUndo("Done: " + r.hit[0].o.d + (r.hit.length > 1 ? ` (+${r.hit.length - 1} more)` : ""), r.hit.map((x) => x.t.id), () => { for (const x of r.hit) setObj(x.t.id, x.oi, true); saveProg(); afterProg(); });
   // needs you out alive: the quest says so, or it's something you're carrying
-  for (const x of r.hit) if (/^find(Quest)?Item$/.test(x.o.t) || x.t.obj.some((o, oi) => o.t === "extract" && !objDone(x.t.id, oi))) { AT.hold = AT.hold.filter((h) => !(h.mode === st.mode && h.id === x.t.id && h.oi === x.oi)); AT.hold.push({ mode: st.mode, raid: RAID.start, nn: lastRaid.nn, id: x.t.id, oi: x.oi }); }
+  holdHits(r.hit);
+}
+function holdHits(hits) {
+  if (!inRaid() || !lastRaid) return;
+  for (const x of hits) if (/^find(Quest)?Item$/.test(x.o.t) || x.t.obj.some((o, oi) => o.t === "extract" && !objDone(x.t.id, oi))) { AT.hold = AT.hold.filter((h) => !(h.mode === st.mode && h.id === x.t.id && h.oi === x.oi)); AT.hold.push({ mode: st.mode, raid: RAID.start, nn: lastRaid.nn, id: x.t.id, oi: x.oi }); }
   saveHold();
 }
-// the big words on the screen after a raid
+// the big words on the screen after a raid. Kept until the log agrees the raid is over, so nothing read mid-raid can count
+const OUTS = { s: ["Survived", "Ran through", "Run through"], d: ["Killed in action", "Missing in action", "Left the action"] }, STATS = ["KIA", "MIA", "AWOL", "Survival rate", "S/R", "Raids", "Sessions", "Run-throughs", "Runthroughs", "Leave rate", "K/D ratio"];
 function onRaidEnd(lines) {
-  if (!inRaid()) return; const l = lines.map(canon), is = (a) => a.some((x) => l.includes(canon(x)));
-  const out = is(["Survived", "Ran through", "Run through"]) ? true : is(["Killed in action", "Missing in action", "Left the action"]) ? false : null; if (out == null) return;
-  const raid = RAID.start; settle(out, (h) => h.raid === raid);
-  const key = "raids." + st.mode, all = LS.get(key, []), r = all.find((x) => x.t && x.t === tsMs(raid)); if (r && !r.r) { r.r = out ? "s" : "d"; setExtra(key, all); homeChanged(); }
+  if (!RAID.start || !(inRaid() || justEnded())) return; const l = lines.map(canon), is = (a) => a.some((x) => l.includes(canon(x))), s = is(OUTS.s), d = is(OUTS.d);
+  if (s === d || is(STATS)) return; // neither, both, or the career numbers in your profile
+  AT.saw = { raid: RAID.start, r: s ? "s" : "d", t: Date.now() }; sawEnd();
+}
+function sawEnd() {
+  const w = AT.saw; if (!w) return; const rec = raidRec(w.raid), end = rec?.e || (w.raid === RAID.start && RAID.end > RAID.start ? tsMs(RAID.end) : 0); if (!end) return;
+  AT.saw = null; if (end - w.t > 120e3) return; // read long before the raid was over: it was something else
+  settle(w.r === "s", (h) => h.raid === w.raid);
+  const key = "raids." + st.mode, all = LS.get(key, []), r = all.find((x) => x.t && x.t === tsMs(w.raid)); if (r && !r.r) { r.r = w.r; setExtra(key, all); homeChanged(); }
+  tellWatch();
 }
 // you got out, so those ticks stay. You didn't, so they come off and the spots are back on the map
 function settle(out, which) {
@@ -3809,9 +3906,15 @@ function settle(out, which) {
 }
 // the raid is over and nobody saw how it ended: play it safe, put them back, and ask on Home
 function holdCheck() {
+  sawEnd(); if (!inRaid() && justEnded() && SCN.state === "ready" && !raidRec(RAID.start)?.r && AT.hold.some((h) => h.raid === RAID.start)) return; // the end screen may still be coming
   const l = AT.hold.filter((h) => h.mode === st.mode && !h.asked && (!inRaid() || h.raid !== RAID.start)); if (!l.length) return;
   const rec = LS.get("raids." + st.mode, []).find((x) => x.t && x.t === tsMs(l[0].raid)); if (rec?.r) return settle(rec.r === "s", (h) => h.raid === l[0].raid);
   for (const h of l) { h.asked = 1; if (!isDone(h.id)) setObj(h.id, h.oi, false); } saveHold(); saveProg(); afterProg(); homeChanged();
+}
+function packCheck() {
+  if (!RAID.start || inRaid() || !(RAID.end > RAID.start) || LS.get("packDone", "") === RAID.start) return;
+  LS.set("packDone", RAID.start); if (RAID.side === "scav" || !Object.keys(LS.get("planChk", {})).length) return;
+  LS.set("planChk", {}); if (st.tab === "plan" && D) syncRedraw(); else dirtyTabs.add("plan");
 }
 function holdCard() {
   const l = AT.hold.filter((h) => h.mode === st.mode && h.asked && IDX.taskById[h.id] && !isDone(h.id)); if (!l.length) return "";
@@ -3822,7 +3925,9 @@ function holdCard() {
 // The reading is done by scan.ps1, a small PowerShell helper that uses Windows' own text recognition. Matching the text to an item happens here.
 const SCN = { on: LS.get("scanOn", true), auto: LS.get("scanAuto", true), p: null, state: "off", why: "", buf: "", log: LS.get("scanLog", []), last: null, ov: "unknown", tries: 0 };
 // letters that text recognition mixes up count as the same letter
-const canon = (s) => String(s).toLowerCase().normalize("NFKD").replace(/[0]/g, "o").replace(/[1|!íì]/g, "l").replace(/i/g, "l").replace(/5/g, "s").replace(/8/g, "b").replace(/rn/g, "m").replace(/[^a-z0-9]/g, "");
+const canon = (s) => String(s).toLowerCase().normalize("NFKD").replace(/[0@øθ]/g, "o").replace(/[1|!íì]/g, "l").replace(/i/g, "l").replace(/5/g, "s").replace(/8/g, "b").replace(/rn/g, "m").replace(/[^a-z0-9]/g, "");
+// 0, 8, B, D and Q look much alike in Tarkov's lettering. For a long name that's right in every other letter, that's close enough, if only one item fits
+const loose = (c) => c.replace(/[bdq]/g, "o");
 const grams = (c) => { const s = new Set(); for (let i = 0; i < c.length - 1; i++) s.add(c.slice(i, i + 2)); return s; };
 const wordsOf = (n) => String(n).split(/\s+/).map((w) => ({ c: canon(w), num: /\d/.test(w) })).filter((w) => w.c);
 // how many letters are off between a word and the best-fitting stretch of some text
@@ -3835,13 +3940,13 @@ function offBy(w, txt) {
 const wordsFit = (ws, txt) => ws.every((w) => offBy(w.c, txt) <= (w.num || w.c.length < 4 ? 0 : w.c.length < 7 ? 1 : w.c.length < 11 ? 2 : 3));
 function scanIndex() {
   if (IDX.scan) return IDX.scan;
-  const full = new Map(), short = new Map(), list = [], by = new Map();
+  const full = new Map(), short = new Map(), list = [], by = new Map(), near = new Map();
   for (const { i } of IDX.itemList) {
     const c = canon(i.n), s = canon(i.s); if (c.length < 2) continue;
-    if (!full.has(c)) { full.set(c, i.id); const g = grams(c), n = list.push({ id: i.id, c, g: g.size, w: wordsOf(i.n) }) - 1; for (const x of g) { let a = by.get(x); if (!a) by.set(x, (a = [])); a.push(n); } }
+    if (!full.has(c)) { full.set(c, i.id); if (c.length > 15) { const z = loose(c); near.set(z, near.has(z) ? null : i.id); } const g = grams(c), n = list.push({ id: i.id, c, g: g.size, w: wordsOf(i.n) }) - 1; for (const x of g) { let a = by.get(x); if (!a) by.set(x, (a = [])); a.push(n); } }
     if (s.length > 1) short.set(s, short.has(s) && short.get(s) !== i.id ? null : i.id); // two items with one short name: can't tell
   }
-  return (IDX.scan = { full, short, list, by });
+  return (IDX.scan = { full, short, list, by, near });
 }
 // the one full name that fits some text, scored 0 to 1. Two that fit about equally well: no answer
 function closest(text) {
@@ -3866,12 +3971,13 @@ function matchScan(lines, auto) {
   // one name can come back in pieces: put neighbours on the same row together again
   const next = (a) => { const p = boxOf(a), h = p.b - p.y; return runs.filter((b) => { const q = boxOf(b); return b !== a && q.x >= p.r - 2 && q.x - p.r < Math.max(16, h * 1.6) && Math.abs(q.y - p.y) < h * 0.5 && Math.abs(q.b - q.y - h) < h * 0.5; }).sort((x, y) => boxOf(x).x - boxOf(y).x)[0]; };
   for (const a of runs) { let j = a, b; for (let k = 0; k < 4 && (b = next(j.slice(-1))); k++) whole.push((j = [...j, ...b])); }
-  for (const a of runs) for (const b of runs) { const p = boxOf(a), q = boxOf(b), h = p.b - p.y; if (a !== b && q.y > p.y + h * 0.5 && q.y - p.b < h * 0.9 && Math.abs(p.x - q.x) < 14) whole.push([...a, ...b]); } // a long name on two lines
+  for (const a of runs) for (const b of runs) { const p = boxOf(a), q = boxOf(b), h = p.b - p.y; if (a !== b && q.y > p.y + h * 0.5 && q.y - p.b < h * 1.5 && Math.abs(p.x - q.x) < 14) whole.push([...a, ...b]); } // a long name on two lines
   // a name inside a longer line only counts if there's a real gap around it. "PACA Soft Armor (Winter)" is not the plain PACA
   const alone = (ws, i, j) => { const far = (a, b) => b[1] - (a[1] + a[3]) >= Math.max(a[4], b[4]) * 0.8; return (i === 0 || far(ws[i - 1], ws[i])) && (j === ws.length || far(ws[j - 1], ws[j])); };
   for (const ws of whole) {
     const text = ws.map((w) => w[0]).join(" "), c = canon(text); if (c.length < 3) continue;
     const id = X.full.get(c); if (id) { add(id, 1, ws, c, true); continue; }
+    const nr = c.length > 15 && X.near.get(loose(c)); if (nr) { add(nr, 0.98, ws, c, true); continue; }
     let part = 0;
     for (let i = 0; i < ws.length; i++) for (let j = ws.length; j > i; j--) { const cc = canon(ws.slice(i, j).map((w) => w[0]).join("")); if (cc.length < 6 || cc.length < c.length * 0.45) break; const k = X.full.get(cc); if (k && alone(ws, i, j)) { add(k, 0.97, ws.slice(i, j), cc, false); part = 1; break; } }
     if (part || c.length < 7) continue;
@@ -4304,6 +4410,34 @@ function buildFindLayer() {
   }
   g.addTo(M.map); g.eachLayer((l) => l.bringToFront()); floorMarkers(); renderFloors();
 }
+// spots where something worth picking up can lie around (bitcoins, LEDX, graphics cards, keycards...). tarkov.dev lists what can spawn at each one, not how often.
+// Counted per slot, or every fuel can would be on the map. Keycards always count, and spots within a few steps of each other share a dot
+const VALC = "#00e5ff", VALMINS = [50e3, 100e3, 200e3, 300e3], valMin = () => (VALMINS.includes(LS.get("valMin", 0)) ? LS.get("valMin", 0) : VALDEF);
+const VALDEF = 100e3;
+function valSpots(nn = st.map) {
+  const md = D.maps[nn], min = valMin(), memo = (IDX.val ||= {}), k = nn + "|" + min + "|" + fleaOpen(); if (memo[k]) return memo[k]; if (!md || !cfgFor(nn)) return (memo[k] = []);
+  const ok = okFor(nn), worth = {}, w = (id) => (worth[id] ??= sellValue(id)), out = [];
+  for (const s of md.ll || []) {
+    if (!ok(s)) continue; const all = s[3].map((n) => md.li[n]).filter((id) => D.items[id]), good = all.filter((id) => w(id) >= min * D.items[id].w * D.items[id].h || /keycard/.test(D.items[id].nn)); if (!good.length) continue;
+    const by = out.find((o) => Math.hypot(o.p[0] - s[0], o.p[1] - s[1]) < 4 && Math.abs(o.p[2] - s[2]) < 2), to = by || { p: s.slice(0, 3), ids: new Set(), of: new Set(), n: 0 }; if (!by) out.push(to);
+    good.forEach((id) => to.ids.add(id)); all.forEach((id) => to.of.add(id)); to.n++;
+  }
+  return (memo[k] = out.map((o) => ({ p: o.p, n: o.n, of: o.of.size, good: [...o.ids].map((id) => ({ id, v: w(id) })).sort((a, b) => b.v - a.v) })));
+}
+const valName = (v) => { const n = v.good.length; return n < 3 ? v.good.map((x) => D.items[x.id].s).join(" or ") : `${D.items[v.good[0].id].s}, ${D.items[v.good[1].id].s} or ${n - 2} more`; };
+function buildValLayer() {
+  M.groups.val?.remove(); const g = (M.groups.val = L.layerGroup()); M.fl = (M.fl || []).filter((e) => e.k !== "val"); const cf = cfgFor(st.map), floored = !!cf.layers?.length; M.vals = valSpots();
+  for (const v of M.vals) {
+    const lv = floored ? floorsOf(v.p, cf) : [], fl = lv.length ? cf.layers.find((l) => l.svg === lv[0])?.name : "", style = { radius: 5, color: "#00171c", weight: 1.5, opacity: 1, fillColor: VALC, fillOpacity: 0.95 };
+    const m = L.circleMarker(pos(v.p), style).bindTooltip(esc(valName(v) + (fl ? " · " + fl : ""))).bindPopup(() => popHtml(v.n > 1 ? `${v.n} loose loot spots` : "Loose loot spot", [fl ? "Where: " + fl : "", ...v.good.slice(0, 7).map((x) => `${D.items[x.id].n}: ${rub(x.v)}`), v.good.length > 7 ? `and ${v.good.length - 7} more` : "", v.of > v.good.length ? `Can also be one of ${plural(v.of - v.good.length, "cheaper item")}, or nothing` : "It can also be empty"], `<div style="margin-top:6px"><button class="btn" data-oitem="${esc(v.good[0].id)}">Open item</button></div>`));
+    m.addTo(g); if (floored) M.fl.push({ k: "val", layer: m, p: v.p, lv, st: { opacity: 1, fillOpacity: 0.95 } });
+  }
+}
+// the closest ones, for the raid panel
+function valNear(me) {
+  if (!me || !groupOn("val")) return ""; const cf = cfgFor(st.map), l = (M.vals || []).map((v) => ({ v, d: Math.hypot(v.p[0] - me.p[0], v.p[1] - me.p[1]), up: v.p[2] - me.p[2] })).filter((x) => x.d <= 75).sort((a, b) => a.d + Math.abs(a.up) * 2 - b.d - Math.abs(b.up) * 2).slice(0, 3); if (!l.length) return "";
+  return `<div style="margin-top:6px;font-size:12px" class="dim">Loot near you</div>${l.map(({ v, d, up }) => `<div style="display:flex;gap:6px;align-items:center;font-size:13px" title="${esc(valName(v))}"><span class="sw" style="background:${VALC};width:8px;height:8px;flex:none"></span><span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(valName(v))}</span><span class="num dim" style="flex:none">${Math.round(d)} m${up > 2.5 ? " up" : up < -2.5 ? " down" : ""}</span></div>`).join("")}`;
+}
 function renderFind() {
   const box = $("#mapFound"), i = FIND.id && D.items[FIND.id]; if (!i) { box.innerHTML = ""; return; }
   const here = looseOn(i.id, st.map), other = looseMaps(i.id).filter(([nn]) => nn !== st.map), me = LIVE.me && cfgKey(LIVE.me.nn) === cfgKey(st.map) ? LIVE.me : null;
@@ -4664,8 +4798,8 @@ function renderSettings() {
     <div class="srow"><div><b>Your level</b><p>Used for quests, trader levels and whether the flea is open. It moves up by itself when you start a higher-level quest.</p></div><input class="inp" id="sLvl" type="number" min="1" max="79" value="${st.level}" style="width:90px"></div>
   </div>
   <div class="sgrp">
-    <div class="srow" style="grid-template-columns:1fr"><div><b>Trader levels</b><p>Used for "can buy" in the Ammo tab. Auto guesses from your level; set the exact level if reputation is holding a trader back.</p></div>
-    <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(205px,1fr));gap:8px 18px">${["prapor", "therapist", "skier", "peacekeeper", "mechanic", "ragman", "jaeger"].map((nn) => { const o = LS.get("ll." + st.mode, {})[nn] || 0; return `<label style="display:flex;align-items:center;gap:6px;font-size:14px"><span style="flex:1">${esc(D ? traderName(nn) : nn)}</span><select class="inp" data-ll="${nn}" style="width:104px;flex:none;height:30px"><option value="0"${!o ? " selected" : ""}>Auto${D ? " (" + traderLL0(nn) + ")" : ""}</option>${[1, 2, 3, 4].map((l) => `<option value="${l}"${o === l ? " selected" : ""}>LL${l}</option>`).join("")}</select></label>`; }).join("")}</div></div>
+    <div class="srow" style="grid-template-columns:1fr"><div><b>Trader levels</b><p>Used for "can buy" in the Ammo tab. Auto guesses from your level; set the exact level if reputation is holding a trader back, or let Field Kit read them.</p></div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(205px,1fr));gap:8px 18px">${["prapor", "therapist", "skier", "peacekeeper", "mechanic", "ragman", "jaeger"].map((nn) => { const o = LS.get("ll." + st.mode, {})[nn] || 0; return `<label style="display:flex;align-items:center;gap:6px;font-size:14px"><span style="flex:1">${esc(D ? traderName(nn) : nn)}</span><select class="inp" data-ll="${nn}" style="width:104px;flex:none;height:30px"><option value="0"${!o ? " selected" : ""}>Auto${D ? " (" + traderLL0(nn) + ")" : ""}</option>${[1, 2, 3, 4].map((l) => `<option value="${l}"${o === l ? " selected" : ""}>LL${l}</option>`).join("")}</select></label>`; }).join("")}</div>${llPanel()}</div>
   </div>
   <div class="sgrp">
     <div class="srow"><div><b>Show / hide hotkey</b><p>Works while Tarkov has focus. Run Tarkov in <b>Borderless</b> mode so the window can sit on top.</p></div><div style="display:flex;gap:6px">${seg("sMods", [["Control+Shift", "Ctrl+Shift"], ["Alt+Shift", "Alt+Shift"]], st.mods)}<select class="inp" id="sKey" style="width:80px">${KEYS.map((k) => `<option${k === st.key ? " selected" : ""}>${k}</option>`).join("")}</select></div></div>
@@ -4697,7 +4831,7 @@ function renderSettings() {
     <div class="srow"><div><b>My logs are from</b><p>Pick PvE or PvP if you only play one. Auto works it out per game session.</p></div>${seg("sSrc", [["auto", "Auto"], ["pve", "PvE"], ["regular", "PvP"]], LOGS.src)}</div>
     <div class="srow"><div><b>PvP progress from</b><p>Which profile's quests count as your PvP progress: your main PMC, or the opt-in Season profile.</p></div>${seg("sPvpFrom", [["main", "Main"], ["season", "Season"]], LOGS.pvpFrom)}</div>
     <div class="srow"><div><b>Keep syncing while open</b><p>Checks for new quest updates every minute.</p></div>${seg("sAuto", [["0", "Off"], ["1", "On"]], LOGS.auto ? "1" : "0")}</div>
-    <div class="srow"><div><b>Tick objectives by themselves</b><p>In a raid, Field Kit reads the pop-ups in the bottom right corner of the game. When one says an objective is done, it's ticked. If the quest needs you to get out alive and you don't, the tick comes off again. It reads the screen on this PC; no picture is saved or sent. ${AT.log.length ? `Last pop-up: "${esc(AT.log[0].s.slice(0, 120))}"${AT.log[0].d ? " " + esc(AT.log[0].d) + "." : ""}` : "No pop-ups read yet."}</p>${AT.log.length ? `<button class="btn" id="sPops" style="margin-top:8px">Copy what it read</button>` : ""}</div>${seg("sAt", [["0", "Off"], ["1", "On"]], AT.on ? "1" : "0")}</div>
+    <div class="srow"><div><b>Tick objectives by themselves</b><p>In a raid, Field Kit reads the pop-ups in the bottom right corner of the game. When one says an objective is done, it's ticked. If the quest needs you to get out alive and you don't, the tick comes off again. The end screen is read too, to note if you survived. It reads the screen on this PC; no picture is saved or sent. ${AT.log.length ? `Last pop-up: "${esc(AT.log[0].s.slice(0, 120))}"${AT.log[0].d ? " " + esc(AT.log[0].d) + "." : ""}` : "No pop-ups read yet."}</p>${AT.log.length ? `<button class="btn" id="sPops" style="margin-top:8px">Copy what it read</button>` : ""}</div>${seg("sAt", [["0", "Off"], ["1", "On"]], AT.on ? "1" : "0")}</div>
     <div class="srow"><div><b>Only count logs since</b><p>${LOGS.since ? "Counting logs from " + esc(new Date(LOGS.since + "T00:00").toLocaleDateString(undefined, { month: "long", day: "numeric", year: "numeric" })) + " on." : "Counting all logs."} Quests from older profiles are skipped automatically.</p></div><input class="inp" type="date" id="sSince" value="${esc(LOGS.since)}" style="width:170px"></div>
     <div class="srow"><div><b>Tarkov folder</b><p>${LOGS.found ? "Found logs at " + esc(LOGS.found) + "." : "Found automatically. If it isn't, paste the folder Tarkov is installed in."}</p></div><input class="inp" id="sLogPath" placeholder="C:\\Battlestate Games\\EFT" value="${esc(LOGS.path)}" style="width:240px"></div>
   </div>
@@ -4706,12 +4840,12 @@ function renderSettings() {
   </div>
   <div class="sgrp">
     <div class="srow"><div><b>Data</b><p>${D ? `${fmt(Object.keys(D.items).length)} items, ${D.tasks.length} quests, ${mapList().length} maps. Updated ${new Date(D.at).toLocaleString()}.` : "Not loaded yet."} Updates itself every few hours.</p></div><button class="btn" id="sRefresh"${desktop?.childProcess ? "" : " disabled"}>Update now</button></div>
-    <div class="srow"><div><b>Version</b><p>Field Kit ${APP.v}. Updates come through Claude, and each one needs a restart and Allow.</p></div><button class="btn" id="sNews">What's new</button></div>
-    <div class="srow"><div><b>Your progress</b><p>${doneN} quests done, ${actN} tracked. Quests, counters, keys, hideout, flea sales, raids, insurance and trader levels are saved on this PC automatically, with yesterday's copy kept too. Copy moves all of it to another PC.</p></div><div style="display:flex;gap:6px"><button class="btn" id="sCopy">Copy</button><button class="btn" id="sReset">Reset</button></div></div>
+    <div class="srow"><div><b>Version</b><p>Field Kit ${APP.v}.${newer() ? ` <b>${esc(newer().v)} is out.</b>` : ""} Updates come through Claude, and each one needs a restart and Allow.</p></div><button class="btn" id="sNews">What's new</button></div>
+    <div class="srow"><div><b>Your progress</b><p>${doneN} quests done, ${actN} tracked. Quests, counters, keys, hideout, flea sales, raids, insurance, trader levels, hotkeys and alert choices are saved on this PC automatically, with yesterday's copy kept too. Copy moves all of it to another PC.</p></div><div style="display:flex;gap:6px"><button class="btn" id="sCopy">Copy</button><button class="btn" id="sReset">Reset</button></div></div>
     <div class="srow" style="grid-template-columns:1fr"><textarea class="inp" id="sImport" placeholder="Paste a progress backup here and press Restore"></textarea><div><button class="btn" id="sRestore">Restore</button></div></div>
   </div>
   <p class="muted" style="font-size:13px">Data and map drawings from <a href="https://tarkov.dev" target="_blank" rel="noopener">tarkov.dev</a>, an open-source community project. Route walls and doors are worked out from the same drawings and floor pictures; Icebreaker's stairs follow the ship plan by <a href="https://reemr.se" target="_blank" rel="noopener">re3mr</a> (CC BY-NC-SA 4.0). Map SVGs by tarkov.dev contributors, licensed CC BY-NC-SA 4.0. Not affiliated with Battlestate Games.</p>`;
-  settingsNav();
+  settingsNav(); bindLl();
   const segOn = (id, fn) => $$(`#${id} button`).forEach((b) => b.addEventListener("click", () => fn(b.dataset.v)));
   const newLook = (v) => { setExtra("look", v); applyLook(); if (st.tab === "map") buildMap(); else M.stale = 1; if (D) for (const x of ["home", "ammo", "items"]) dirtyTabs.add(x); };
   $$("#setBody [data-pal]").forEach((b) => b.addEventListener("click", () => { const id = b.dataset.pal; newLook(id === "custom" ? { p: "custom", ...(LS.get("lookOwn", null) || (({ bg, acc, flag }) => ({ bg, acc, flag }))(curLook())) } : { p: id }); renderSettings(); }));
@@ -4727,18 +4861,18 @@ function renderSettings() {
   { const p = $("#sLogoP"); p.addEventListener("dragover", (e) => { e.preventDefault(); p.classList.add("over"); }); p.addEventListener("dragleave", () => p.classList.remove("over")); p.addEventListener("drop", (e) => { e.preventDefault(); p.classList.remove("over"); if (e.dataTransfer.files[0]) putLogo(e.dataTransfer.files[0]); }); }
   if (curLogo()) { segOn("sLogoR", (v) => { setExtra("logo", { ...curLogo(), r: +v }); logoChanged(); }); $("#sLogoX").addEventListener("click", () => { setExtra("logo", null); logoChanged(); }); }
   $$("#setBody [data-snd]").forEach((b) => b.addEventListener("click", () => snd(b.dataset.snd)));
-  $("#sVol").addEventListener("change", (e) => { LS.set("vol", +e.target.value); snd("sale"); });
+  $("#sVol").addEventListener("change", (e) => { setExtra("vol", +e.target.value); snd("sale"); });
   segOn("sMode", async (v) => { if (v === st.mode) return; st.mode = v; LS.set("mode", v); setExtra("mode", v); prog = loadProg(); const cached = await idb.get("data." + v); if (cached) setData(cached); if (!cached || Date.now() - cached.at > 3 * 3600e3 || cached.at < PATCH.at) refreshData({ quiet: !!cached }); renderSettings(); });
   segOn("sFac", (v) => { st.faction = v; setExtra("faction", v); playerChanged(); renderSettings(); });
   $("#sLvl").addEventListener("change", (e) => { st.level = Math.max(1, Math.min(79, parseInt(e.target.value) || 1)); setExtra("level", st.level); playerChanged(); setTimeout(renderSettings, 0); });
-  segOn("sMods", (v) => { st.mods = v; LS.set("mods", v); registerKeys(); renderSettings(); });
-  $("#sKey").addEventListener("change", (e) => { st.key = e.target.value; LS.set("key", st.key); registerKeys(); });
+  segOn("sMods", (v) => { st.mods = v; setExtra("mods", v); registerKeys(); renderSettings(); });
+  $("#sKey").addEventListener("change", (e) => { st.key = e.target.value; setExtra("key", st.key); registerKeys(); });
   $$("#setBody [data-ll]").forEach((sel) => sel.addEventListener("change", () => { const m = LS.get("ll." + st.mode, {}); const v = +sel.value; if (v) m[sel.dataset.ll] = v; else delete m[sel.dataset.ll]; setExtra("ll." + st.mode, m); playerChanged(); }));
-  $("#sPriceKey").addEventListener("change", (e) => { st.priceKey = e.target.value; LS.set("priceKey", st.priceKey); registerKeys(); });
+  $("#sPriceKey").addEventListener("change", (e) => { st.priceKey = e.target.value; setExtra("priceKey", st.priceKey); registerKeys(); });
   segOn("sScanOn", (v) => setScan(v === "1"));
-  $("#sScanKey").addEventListener("change", (e) => { st.scanKey = e.target.value; LS.set("scanKey", st.scanKey); registerKeys(); });
-  $("#sGhost").addEventListener("change", (e) => { st.ghostKey = e.target.value; LS.set("ghostKey", st.ghostKey); registerKeys(); });
-  $("#sMiniKey").addEventListener("change", (e) => { st.miniKey = e.target.value; LS.set("miniKey", st.miniKey); registerKeys(); });
+  $("#sScanKey").addEventListener("change", (e) => { st.scanKey = e.target.value; setExtra("scanKey", st.scanKey); registerKeys(); });
+  $("#sGhost").addEventListener("change", (e) => { st.ghostKey = e.target.value; setExtra("ghostKey", st.ghostKey); registerKeys(); });
+  $("#sMiniKey").addEventListener("change", (e) => { st.miniKey = e.target.value; setExtra("miniKey", st.miniKey); registerKeys(); });
   $("#sMiniC").addEventListener("change", (e) => { LS.set("miniCorner", e.target.value); LS.set("miniSpot", null); });
   segOn("sMiniA", (v) => { st.miniAuto = v === "1"; LS.set("miniAuto", st.miniAuto); renderSettings(); });
   segOn("sPin", (v) => setPinned(v === "1"));
@@ -4746,12 +4880,12 @@ function renderSettings() {
   $("#sRefresh").addEventListener("click", () => refreshData({ quiet: true }));
   $("#sSync").addEventListener("click", () => syncLogs({ full: true }));
   segOn("sLive", (v) => { LIVE.on = v === "1"; LS.set("liveOn", LIVE.on); LIVE.seen = null; renderLiveChip(); renderSettings(); });
-  segOn("sWarn", (v) => { LS.set("raidWarn", v); if (v === "voice" && window.speechSynthesis) { try { speechSynthesis.speak(new SpeechSynthesisUtterance("5 minutes left in raid")); } catch {} } else if (v === "sound") snd("warn5"); renderSettings(); });
+  segOn("sWarn", (v) => { setExtra("raidWarn", v); if (v === "voice" && window.speechSynthesis) { try { speechSynthesis.speak(new SpeechSynthesisUtterance("5 minutes left in raid")); } catch {} } else if (v === "sound") snd("warn5"); renderSettings(); });
   segOn("sTier", (v) => { SCAN.tier = v; LS.set("scanTier", v); renderSettings(); });
-  segOn("sAlert", (v) => { RAID.alert = v; LS.set("matchAlert", v); if (v !== "off") snd("match"); renderSettings(); });
-  segOn("sScav", (v) => { LS.set("scavAlert", v); if (v !== "off") snd("scav"); renderSettings(); });
-  segOn("sSale", (v) => { LS.set("saleAlert", v); if (v !== "off") snd("sale"); renderSettings(); });
-  segOn("sIns", (v) => { LS.set("insAlert", v); if (v !== "off") snd("ins"); renderSettings(); });
+  segOn("sAlert", (v) => { RAID.alert = v; setExtra("matchAlert", v); if (v !== "off") snd("match"); renderSettings(); });
+  segOn("sScav", (v) => { setExtra("scavAlert", v); if (v !== "off") snd("scav"); renderSettings(); });
+  segOn("sSale", (v) => { setExtra("saleAlert", v); if (v !== "off") snd("sale"); renderSettings(); });
+  segOn("sIns", (v) => { setExtra("insAlert", v); if (v !== "off") snd("ins"); renderSettings(); });
   $("#sRep").addEventListener("change", (e) => { setExtra("fenceRep", +e.target.value); tickScav(); homeChanged(); renderSettings(); });
   segOn("sAt", (v) => setAutoTick(v === "1"));
   $("#sPops")?.addEventListener("click", () => navigator.clipboard.writeText(AT.log.map((x) => `${new Date(x.t).toLocaleString()}  ${x.s}${x.d ? "  => " + x.d : ""}`).join("\n")).then(() => toast("Copied. Paste it to Claude"), () => toast("Couldn't copy it")));
@@ -4769,7 +4903,7 @@ function renderSettings() {
     else if (p && (p.pve || p.regular || p.extra)) for (const m of ["regular", "pve"]) if (p[m]?.done) put.push([m, p[m]]);
     if (!put.length && !p?.extra) { toast("That doesn't look like a Field Kit backup"); return; }
     for (const [m, x] of put) LS.set("prog." + m, { ...fixProg({ done: x.done, active: x.active, fail: x.fail, obj: x.obj, cnt: x.cnt }), t: Date.now() });
-    if (p.extra) { const keepMode = st.mode; applyExtra(p.extra); LS.set("mode", keepMode); LS.set("xt", Date.now()); }
+    if (p.extra) { const keepMode = st.mode; applyExtra(p.extra); registerKeys(); LS.set("mode", keepMode); LS.set("xt", Date.now()); }
     prog = loadProg(); saveFile(); playerChanged(); afterProg(); renderSettings();
     toast(`Restored ${put.map(([m]) => names[m] + " quests").join(" and ")}${p.extra ? (put.length ? ", " : "") + "keys and hideout" : ""}`, 5000);
   });
@@ -5130,7 +5264,7 @@ async function currentRaidMap() {
     if (back && start && back > start && (!end || back > end)) end = back;
     RAID.match = match; RAID.start = start; RAID.end = end;
     const marks = out.includes("[Transit] Flag") ? await sideMarks(dir, latestLogFolder.name) : null, games = parseGames(out); if (marks) sideFrom(games, marks);
-    const lg = games[games.length - 1]; latestLogFolder.askSide = lg?.off && lg.end && lg.scav == null && Date.now() - tsMs(lg.end) < 2 * HOUR ? Date.now() : 0;
+    const lg = games[games.length - 1]; RAID.sid = lg?.sid || ""; latestLogFolder.askSide = lg?.off && lg.end && lg.scav == null && Date.now() - tsMs(lg.end) < 2 * HOUR ? Date.now() : 0;
     noteScav(games, out, ends); recordRaids(parseRaids(out, marks));
     await readRaidClock(dir, latestLogFolder.name, games);
     let found = null;
@@ -5174,8 +5308,8 @@ async function raidWatch() {
     RAID.lastMatch = RAID.match; LS.set("lastMatch", RAID.match);
     if (fresh) matchAlert();
   }
-  const ir = inRaid(); if (ir !== RAID.was) { if (RAID.was != null) routeTurn(ir); RAID.was = ir; renderRaid(); homeChanged(); }
-  tellWatch(); holdCheck();
+  const ir = inRaid(); if (ir !== RAID.was) { setTimeout(drawMates, 0); if (RAID.was != null) syncSoon(); if (RAID.was != null) routeTurn(ir); RAID.was = ir; renderRaid(); homeChanged(); }
+  tellWatch(); holdCheck(); packCheck();
   if (!r) return;
   if (lastRaid && lastRaid.ts === r.ts && lastRaid.nn === r.nn) return;
   const isNew = !lastRaid || r.ts > lastRaid.ts;
@@ -5210,7 +5344,7 @@ async function liveTick() {
     LS.set("me", LIVE.me);
     autoVisit(LIVE.me);
     if (LIVE.trash && desktop.shell) desktop.shell.trashItem(winJoin(LIVE.dir, pos2.f)).catch(() => {});
-    await showMe(true); routeShot();
+    await showMe(true); routeShot(); drawMates(); if (SYNC.cfg && LS.get("sharePos", true)) { clearTimeout(SYNC.t); SYNC.t = setTimeout(syncNow, 300); }
   } catch (e) { console.warn("live", e); }
 }
 function pointInPoly(x, z, poly) { let inside = false; for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) { const [xi, zi] = poly[i], [xj, zj] = poly[j]; if ((zi > z) !== (zj > z) && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) inside = !inside; } return inside; }
@@ -5222,10 +5356,10 @@ function autoVisit(me) {
     t.obj.forEach((o, oi) => {
       if (o.t !== "visit" || objDone(t.id, oi)) return;
       const near = o.pts.some((q) => keys.has(q.m) && (q.o ? pointInPoly(me.p[0], me.p[1], q.o) : Math.hypot(q.p[0] - me.p[0], q.p[1] - me.p[1]) <= 12 && Math.abs((q.p[2] ?? me.p[2]) - me.p[2]) <= 6));
-      if (near) { setObj(t.id, oi, true); hits.push(o.d); }
+      if (near) { setObj(t.id, oi, true); hits.push({ t, o, oi, d: o.d }); }
     });
   }
-  if (hits.length) { toast("Objective done: " + hits[0] + (hits.length > 1 ? ` (+${hits.length - 1} more)` : ""), 7000); afterProg(); }
+  if (hits.length) { holdHits(hits); toast("Objective done: " + hits[0].d + (hits.length > 1 ? ` (+${hits.length - 1} more)` : ""), 7000); afterProg(); }
 }
 function showMe(fly) {
   const me = LIVE.me; if (!me || !D) return;
@@ -5260,7 +5394,7 @@ function startLive() {
   LIVE.timer = setInterval(async () => { if (busy) return; busy = true; try { await liveTick(); } finally { busy = false; } }, 400);
   setInterval(raidWatch, 3000); raidWatch();
   setInterval(tickRaidClock, 1000); setInterval(tickScav, 1000); setInterval(tickIns, 60e3);
-  setInterval(renderLiveChip, 10000);
+  setInterval(() => { renderLiveChip(); drawMates(); }, 10000);
   liveTick(); renderLiveChip();
 }
 
@@ -5516,6 +5650,7 @@ async function startDesktop() {
       LOGS.syncedMts = latestLogFolder.mts; syncLogs({ quiet: true });
     }, 60e3);
     startLive(); startScan(); SYNC.cfg ||= LS.get("sync", null); squadChip(); if (SYNC.cfg) syncNow();
+    if (!M.verT) { M.verT = setInterval(checkNewer, 3 * 3600e3); setTimeout(checkNewer, 20000); }
     if (!M.trT) { M.trT = setInterval(refreshTraders, 10 * 60e3); setTimeout(refreshTraders, 5000); }
     renderSettings();
   } else if (!D) gate(perm === "denied" ? "denied" : perm === "prompt" ? "connect" : "unavail");

@@ -31,6 +31,10 @@ Rest your mouse on an item in Tarkov and a small card shows what it sells for, w
 
 It only looks at the screen, but Battlestate Games doesn't officially support tools like this, so use it at your own risk.
 
+## Valuable loose loot
+
+Cyan dots on the map mark spots where bitcoins, LEDX, graphics cards, keycards and similar loot can spawn. tarkov.dev lists what can be at each spot, not how often, so expect some to be empty. Under **Route & layers** you can set how much it has to be worth per slot, or switch the dots off.
+
 ## Squad sync
 
 Go to the **Plan** tab. If a buddy sent you a squad code (it starts with `TFKS1.`), type your game name, paste the code and press **Join**. That's it.
@@ -56,18 +60,21 @@ To start a squad of your own, one person needs a free [Firebase](https://console
 
 On the map, a plain orange dot is your quest, an orange dot with a red ring is your buddy's, and a pink dot is one you both need.
 
-Only your game name, the quests you're on and how far along they are get shared, and they're encrypted with the squad code. Anyone with the code can join, so only send it to people you play with.
+In a raid together, a red arrow shows where your buddy took his last position screenshot, and he sees yours. You can switch yours off under Squad sync.
+
+Only your game name, the quests you're on, how far along they are and, during a raid, that last position get shared, and they're encrypted with the squad code. Anyone with the code can join, so only send it to people you play with.
 
 ## What the app does on your PC
 
 - Reads Tarkov's log files and the names of its position screenshots
 - Runs `findstr` to search the logs, and `reg query` to find the Tarkov, Steam and Documents folders
 - Runs `curl.exe` to download data from `json.tarkov.dev` and map pictures from `assets.tarkov.dev` and `maps.tarkov.dev`
-- Runs `powershell.exe` with `scan.ps1`, a small helper the app writes to its own folder, while the item scanner is on. It takes a picture of the area around the mouse (by itself only when Tarkov is the window in front, or when you press the scan key), reads the text with Windows' own text recognition, and draws the item card. The pictures stay in memory and are never saved or sent
+- Runs `curl.exe` every few hours to read this repository's `version.json` through `api.github.com`, so it can tell you when a newer version is out. Nothing about you is sent, and it never updates itself
+- Runs `powershell.exe` with `scan.ps1`, a small helper the app writes to its own folder, while the item scanner or automatic ticking is on. It takes a picture of the area around the mouse (by itself only when Tarkov is the window in front, or when you press the scan key), reads the text with Windows' own text recognition, and draws the item card. In a raid it also reads the pop-ups in the bottom right corner of the game, to tick finished objectives, and the upper part of the game's screen while the mouse pointer is showing and for a couple of minutes after the raid, to note whether you survived. The pictures stay in memory and are never saved or sent
 - Runs `curl.exe` to send and fetch squad progress, only if you join or start a squad, and only with that squad's own Firebase database
 - Writes only to the `TarkovFieldKit` folder in your user folder
 - Moves position screenshots to the Recycle Bin, only if you switch that on in Settings
-- Sends a screenshot to Claude only when you use price check, key scan or hideout reading
+- Sends a screenshot to Claude only when you use price check, key scan, the Kappa checker, hideout reading or trader level reading
 - Loads Leaflet from cdnjs and two fonts from Google Fonts
 
 ## Credits
