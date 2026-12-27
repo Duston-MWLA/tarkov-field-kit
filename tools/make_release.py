@@ -34,6 +34,7 @@ one(r"LOOK: [^.]*Patriot Esports\.", "LOOK: Patriot Esports.", "the style note")
 first = re.search(r'const PALETTES = \[\["(\w+)", "([^"]+)"', s)
 s = s.replace(first.group(0), 'const PALETTES = [["patriot", "Patriot"').replace(f'k.p === "{first.group(1)}"', 'k.p === "patriot"')
 s = re.sub(r'<meta name="tfk-version"[^>]*>\n', "", s)
+one(r'const APP = \{ v: "[^"]*"', f'const APP = {{ v: "{o.version}"', "the version shown in the app")
 one(r"<title>Tarkov Field Kit</title>\n", f'<title>Tarkov Field Kit</title>\n<meta name="tfk-version" content="{o.version}">\n', "the page title")
 
 left = [w for w in o.forbid.split(",") if w and re.search(re.escape(w), s, re.I)]

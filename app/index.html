@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Tarkov Field Kit</title>
-<meta name="tfk-version" content="1.5.2">
+<meta name="tfk-version" content="1.6.0">
 <meta name="claude:search" content="Escape from Tarkov companion app for a Windows PC, in midnight blue with red and white accents. Interactive maps with extracts, keys, bosses and loot, a quest tracker that reads the game's logs, a raid planner, ammo chart, live item prices, keys, hideout shopping list, flea sales log, Scav and raid timers, an item scanner that shows a card beside whatever you point at, and squad sync with a buddy. Installs as a desktop app that can sit on top of the game.">
 <script type="application/json" id="claude-artifacts-manifest">{"permissions": ["full-access", "overlay", "shortcuts", "menu-bar", "notifications"]}</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -968,6 +968,15 @@ body.mini.unlocked #minibar>*{display:grid}body.mini.unlocked #minibar>span{disp
 body.mini.wide .area,body.mini.wide .xlabel{display:none}
 body.mini .toast{font-size:12.5px;padding:6px 10px;bottom:70px;width:max-content;max-width:92vw}
 
+/* squad status in the top bar */
+.sqchip{flex:none;display:flex;align-items:center;gap:7px;background:none;border:0;padding:0 8px;height:32px;border-radius:6px;font:600 13px/1 var(--f-h);color:var(--dim);white-space:nowrap;max-width:210px}.sqchip:hover{background:var(--panel2);color:var(--ink)}
+.sqchip i{flex:none;width:9px;height:9px;border-radius:50%;background:var(--mute)}.sqchip.ok i{background:var(--pmc)}.sqchip.bad i{background:var(--need)}.sqchip span{overflow:hidden;text-overflow:ellipsis}
+@media(max-width:1250px){.sqchip:not([style*=none])~.status{display:none}}
+@media(max-width:900px){.sqchip span{display:none}.sqchip{padding:0 6px}}
+.rnum.his{border-color:#ff2f3d}.rnum.duo{border-color:#ff7ad9}
+.setnav{position:sticky;top:0;z-index:5;display:flex;flex-wrap:wrap;gap:6px;padding:10px 0 12px;margin-bottom:4px;background:rgb(var(--bg-rgb))}
+.set .off{display:none!important}
+
 /* map panels: the left one slides away until you point at the left edge, the right one folds away with its tab */
 .ledge,.rfoldb{display:none}
 @media(min-width:761px){
@@ -1226,6 +1235,7 @@ while (-not [TfkIo]::Closed) {
       <button class="tab" role="tab" data-v="items" aria-selected="false">Items</button>
     </nav>
     <div class="grow"></div>
+    <button class="sqchip" id="sqChip" style="display:none"><i></i><span></span></button>
     <button class="scavchip" id="scavChip" style="display:none" title="Time until your next Scav run"></button>
     <span class="topclock" id="topClock" style="display:none"></span>
     <span class="status" id="status"></span>
@@ -1554,6 +1564,7 @@ const st = {
   mini: false, miniKey: LS.get("miniKey", "B"), scanKey: LS.get("scanKey", "S"), miniAuto: LS.get("miniAuto", false),
 };
 st.lay.mate ??= true; // buddies' quests, on unless switched off
+const APP = { v: "1.6.0", news: ["<b>Routes for you and your buddy.</b> Tick his quests in the Route list and one path covers both of you.", "<b>What he needs to bring</b> shows in the Bring list on the Plan tab.", "<b>Your squad's status</b> sits in the top bar.", "<b>Settings has sections</b> now, instead of one long page.", "Quests and Items open where you left off."] };
 let D = null; // dataset
 let desktop = null;
 let prog = loadProg();
@@ -2067,6 +2078,7 @@ async function buildMap() {
     const el = e.popup.getElement();
     el && el.querySelectorAll("[data-q]").forEach((b) => b.addEventListener("click", () => openQuest(b.dataset.q)));
     el && el.querySelectorAll("[data-rq]").forEach((b) => { b.textContent = inRoute(b.dataset.rq) ? "Off route" : "Route"; b.addEventListener("click", () => { M.map && M.map.closePopup(); routeToggle(b.dataset.rq); }); });
+    el && el.querySelectorAll("[data-rh]").forEach((b) => { b.textContent = routePlan().mids.includes(b.dataset.rh) ? "Off route" : "Route"; b.addEventListener("click", () => { M.map && M.map.closePopup(); routeToggleHis(b.dataset.rh); }); });
     el && el.querySelectorAll("[data-oitem]").forEach((b) => b.addEventListener("click", () => openItem(b.dataset.oitem)));
     el && el.querySelectorAll("[data-od]").forEach((b) => b.addEventListener("click", () => { const [tid, oi] = b.dataset.od.split("|"); setObj(tid, +oi, true); M.map && M.map.closePopup(); afterProg(); toast("Objective marked done"); }));
   });
@@ -2096,7 +2108,7 @@ function buildMateLayer(objs) {
     for (const q of o.pts) {
       if (!keys.has(q.m) || (M.ok && !M.ok(q.p))) continue; M.mateCount++;
       const lv = floored ? floorsOf(q.p, cf) : [], fname = lv.length ? cf.layers.find((l) => l.svg === lv[0])?.name : "";
-      const html = popHtml(t.n, [`For ${n}`, fname ? "Where: " + fname : "", o.d, o.c && o.c > 1 ? `× ${o.c}` : "", o.fir ? "Found in raid" : "", o.keys ? "Key: " + o.keys.map(keyLabel).join("; ") : ""], `<div style="margin-top:6px"><button class="btn" data-q="${esc(id)}">Open</button></div>`);
+      const html = popHtml(t.n, [`For ${n}`, fname ? "Where: " + fname : "", o.d, o.c && o.c > 1 ? `× ${o.c}` : "", o.fir ? "Found in raid" : "", o.keys ? "Key: " + o.keys.map(keyLabel).join("; ") : ""], `<div style="margin-top:6px;display:flex;gap:6px"><button class="btn pri" data-rh="${esc(id)}">Route</button><button class="btn" data-q="${esc(id)}">Open</button></div>`);
       if (q.o) { const area = L.polygon(q.o.map((x) => [x[1], x[0]]), { color: MATE, weight: 2, fillOpacity: 0.12 }).bindPopup(html).addTo(g); if (floored) M.fl.push({ k: "mate", layer: area, p: q.p, lv, st: { opacity: 1, fillOpacity: 0.12 } }); }
       const mk = L.marker(pos(q.p), { icon: L.divIcon({ className: "", iconSize: [24, 24], iconAnchor: [12, 12], html: dotHtml("mate") }), zIndexOffset: 950 }).bindPopup(html).addTo(g);
       if (floored) M.fl.push({ k: "mate", layer: mk, p: q.p, lv });
@@ -2450,7 +2462,7 @@ const CachedTiles = L.TileLayer.extend({
   },
 });
 // ============================== QUESTS ==============================
-const Q = { view: LS.get("qview", "av"), trader: "", map: "", kappa: false, sel: null };
+const Q = { view: LS.get("qview", "av"), trader: "", map: "", kappa: false, sel: LS.get("qsel", null) };
 const QVIEWS = [["av", "Available"], ["ac", "Tracked"], ["dn", "Done"], ["lo", "Locked"], ["fl", "Failed"], ["all", "All"]];
 function renderQuestFilters() {
   $("#qView").innerHTML = QVIEWS.map(([v, n]) => `<button class="chip" data-v="${v}" aria-pressed="${Q.view === v}">${n}</button>`).join("");
@@ -2486,7 +2498,7 @@ function renderQuestList() {
   }).join("");
   $$("#qList .li").forEach((b) => b.addEventListener("click", () => selectQuest(b.dataset.id)));
 }
-function selectQuest(id) { Q.sel = id; renderQuestDetail(); $$("#qList .li").forEach((b) => b.setAttribute("aria-current", b.dataset.id === id)); $("#qsplit").classList.add("showd"); }
+function selectQuest(id) { Q.sel = id; LS.set("qsel", id); renderQuestDetail(); $$("#qList .li").forEach((b) => b.setAttribute("aria-current", b.dataset.id === id)); $("#qsplit").classList.add("showd"); }
 function openQuest(id) { Q.view = "all"; LS.set("qview", "all"); renderQuestFilters(); renderQuestList(); selectQuest(id); showTab("quests"); }
 function markDone(id, withPrereqs) {
   finishQuest(prog, id); if (withPrereqs) walkPrereqs(prog, id); saveProg();
@@ -2769,10 +2781,12 @@ function renderHome() {
   const qc = `<section class="hcard"><header><h2>Kappa</h2><button class="lnk" data-hq="ac">Quests</button></header><div class="big">${kd} <span class="muted" style="font-size:18px">of ${k.length}</span></div><div class="meter" role="img" aria-label="${kd} of ${k.length} Kappa quests done"><i style="width:${k.length ? (kd / k.length) * 100 : 0}%"></i></div>` +
     [["ac", "Tracked", ac], ["av", "Ready to pick up", av], ["dn", "Finished", dn]].map(([v, l, n]) => `<button class="hr" data-hq="${v}"><span>${l}</span><b class="num">${fmt(n)}</b></button>`).join("") + `</section>`;
   const szn = st.mode === "regular" && LOGS.pvpFrom === "season", news = LS.get("seenPatch", "") === PATCH.v ? "" : `<section class="hcard new14"><header><h2>New in patch 1.4</h2><button class="lnk" id="hNews">Got it</button></header><ul>${(szn ? ["<b>No insurance</b> from traders this season, unless you have the Peacekeeper's Insurance modifier.", "<b>Flea opens after Peacekeeper's global task</b>, and everything on it sells in euros.", "<b>Extract rules changed</b> on Ground Zero, Interchange, Customs, Woods, Shoreline, Lighthouse and Streets. Some open late, are solo only, or belong to UNTAR.", "<b>Vehicle extracts cost euros</b> and no longer raise Fence reputation."] : []).concat(["<b>End of the Line</b> is the new bunker map, with the boss Povodyr. To start its task line, reach loyalty level 2 with Jaeger and contact the port garrison by intercom in the Tour story chapter.", "<b>Peacekeeper takes euros now</b>, with some offers still in dollars.", "<b>Groups are 4 players at most.</b>", "<b>Battle Pass documents</b> count in PvE and PvP alike, with one daily limit shared between them."]).map((x) => `<li>${x}</li>`).join("")}</ul></section>`;
-  $("#homeBody").innerHTML = hero + `<div class="hgrid">${news}${timers}${raidCard()}${insCard()}${flea}${hide}${qc}</div><div class="crew">${logoImg() || SHIELD}</div>`;
+  const fresh = LS.get("seenApp", "") === APP.v ? "" : `<section class="hcard new14"><header><h2>New in Field Kit ${APP.v}</h2><button class="lnk" id="hApp">Got it</button></header><ul>${APP.news.map((x) => `<li>${x}</li>`).join("")}</ul></section>`;
+  $("#homeBody").innerHTML = hero + `<div class="hgrid">${fresh}${news}${timers}${raidCard()}${insCard()}${flea}${hide}${qc}</div><div class="crew">${logoImg() || SHIELD}</div>`;
   if (nn) engrave(nn);
   const toItems = (m) => { I.mode = m; showTab("items"); renderItemModes(); renderItemList(); $("#isplit").classList.remove("showd"); };
   const on = (sel, fn) => $$("#homeBody " + sel).forEach((b) => b.addEventListener("click", () => fn(b)));
+  on("#hApp", () => { LS.set("seenApp", APP.v); renderHome(); });
   on("#hNews", () => { LS.set("seenPatch", PATCH.v); renderHome(); });
   on("[data-hgo]", (b) => { if (b.dataset.hgo === "plan") { PLAN.map = nn; LS.set("planMap", nn); dirtyTabs.add("plan"); showTab("plan"); } else { const change = st.map !== nn || st.focusQuest; st.focusQuest = null; if (change) { st.map = nn; LS.set("map", nn); st.floor = null; renderMapPick(); } showTab("map"); if (change) buildMap(); } });
   on("[data-hm]", (b) => { PLAN.map = b.dataset.hm; LS.set("planMap", PLAN.map); dirtyTabs.add("plan"); showTab("plan"); });
@@ -2825,11 +2839,11 @@ async function dbCall(path, method, file) {
 // what the others get: your name, the quests you're on, and how far along each one is
 function syncMine() {
   const one = (mode) => { const p = mode === st.mode ? prog : fixProg(LS.get("prog." + mode, null)), a = Object.keys(p.active).filter((id) => p.active[id] && !p.done[id]).slice(0, 300), o = {}, c = {}; for (const id of a) { if (p.obj[id]?.length) o[id] = p.obj[id]; if (p.cnt[id]) c[id] = p.cnt[id]; } return { a, o, c }; };
-  return { v: 1, n: LS.get("myName", "") || "Buddy", pve: one("pve"), regular: one("regular") };
+  return { v: 1, av: APP.v, n: LS.get("myName", "") || "Buddy", pve: one("pve"), regular: one("regular") };
 }
 function fixMate(id, j, t) {
   const one = (x) => { const a = (Array.isArray(x?.a) ? x.a : []).filter((q) => /^[0-9a-z]{1,40}$/i.test(q)).slice(0, 300), o = {}, c = {}; for (const q of a) { if (Array.isArray(x.o?.[q])) o[q] = x.o[q].filter(Number.isInteger).slice(0, 60); if (x.c?.[q] && typeof x.c[q] === "object") { c[q] = {}; for (const [k, n] of Object.entries(x.c[q]).slice(0, 60)) if (/^\d{1,2}$/.test(k) && n > 0) c[q][k] = Math.floor(+n) || 0; } } return { a, o, c }; };
-  return { id, n: String(j.n || "Buddy").slice(0, 20), t: Math.min(Date.now(), Number(t) || 0), pve: one(j.pve), regular: one(j.regular) };
+  return { id, av: /^\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(j.av) ? j.av : "", n: String(j.n || "Buddy").slice(0, 20), t: Math.min(Date.now(), Number(t) || 0), pve: one(j.pve), regular: one(j.regular) };
 }
 const mates = () => (SYNC.cfg ? LS.get("syncMates", []) : []);
 async function syncNow(loud) {
@@ -2850,13 +2864,24 @@ async function syncNow(loud) {
     SYNC.at = Date.now(); SYNC.err = ""; SYNC.fails = 0; if (fresh) syncChanged(); else if (before || loud) syncRedraw();
   } catch (e) {
     SYNC.fails++; SYNC.err = /^offline/.test(e.message) ? "Can't reach the database right now. It keeps trying." : e.message; if (SYNC.err !== before || loud) syncRedraw();
-  } finally { SYNC.busy = false; if (SYNC.cfg !== cfg) syncNow(true); }
+  } finally { SYNC.busy = false; squadChip(); if (SYNC.cfg !== cfg) syncNow(true); }
 }
 function syncSoon() { if (!SYNC.cfg) return; clearTimeout(SYNC.t); SYNC.t = setTimeout(syncNow, 4000); }
 // don't redraw a form somebody is typing in
 function syncRedraw() { if (st.tab === "plan" && D && !document.activeElement?.closest?.("#planBody input")) renderPlan(); }
-function syncChanged() { if (M.map && D && M.mateKey !== mateKey()) redrawQuests(); homeChanged(); dirtyTabs.add("plan"); if (st.tab === "plan") { if (!document.activeElement?.closest?.("#planBody input")) renderTab("plan"); } if (st.tab === "items" && D) { renderItemList(); if (I.sel) renderItemDetail(); } }
-function setSync(c) { SYNC.cfg = c; SYNC.keys = null; SYNC.sent = ""; SYNC.err = ""; SYNC.at = 0; SYNC.fails = 0; LS.set("syncMates", []); setExtra("sync", c); syncChanged(); if (c) syncNow(true); else clearTimeout(SYNC.t); }
+function syncChanged() { if (M.map && D && M.mateKey !== mateKey()) { redrawQuests(); runRoute(); } homeChanged(); dirtyTabs.add("plan"); if (st.tab === "plan") { if (!document.activeElement?.closest?.("#planBody input")) renderTab("plan"); } if (st.tab === "items" && D) { renderItemList(); if (I.sel) renderItemDetail(); } }
+function setSync(c) { SYNC.cfg = c; SYNC.keys = null; SYNC.sent = ""; SYNC.err = ""; SYNC.at = 0; SYNC.fails = 0; LS.set("syncMates", []); setExtra("sync", c); squadChip(); syncChanged(); if (c) syncNow(true); else clearTimeout(SYNC.t); }
+// top bar: a green dot when your buddy's app has checked in lately
+function squadChip() {
+  const b = $("#sqChip"), l = mates(); b.style.display = SYNC.cfg && !st.mini ? "" : "none"; if (!SYNC.cfg) return;
+  const ago = (t) => { const m = Math.round((Date.now() - t) / 60000); return m < 60 ? `${Math.max(1, m)} min` : m < 2880 ? `${Math.round(m / 60)} h` : `${Math.round(m / 1440)} d`; }, on = l.filter((m) => Date.now() - m.t < 15 * 60e3), last = Math.max(0, ...l.map((m) => m.t));
+  const bad = !!SYNC.err, txt = bad ? "Sync trouble" : !l.length ? (SYNC.at ? "Waiting for your buddy" : "Connecting…") : on.length ? on.map((m) => m.n).join(", ") : `${l.length === 1 ? l[0].n : "Squad"}, ${ago(last)} ago`;
+  b.className = "sqchip" + (bad ? " bad" : on.length ? " ok" : ""); $("span", b).textContent = txt;
+  b.title = bad ? SYNC.err : l.length ? l.map((m) => `${m.n}: ${Date.now() - m.t < 15 * 60e3 ? "synced" : "last seen " + ago(m.t) + " ago"}${m.av && m.av !== APP.v ? `, on version ${m.av} (you're on ${APP.v})` : ""}`).join("\n") : "Squad sync"; b.setAttribute("aria-label", "Squad: " + txt);
+}
+setInterval(squadChip, 30e3);
+function openSquad() { if (st.mini) return; showTab("plan"); setTimeout(() => $("#syName")?.closest(".sgrp").scrollIntoView({ block: "start" }), 60); }
+$("#sqChip").addEventListener("click", openSquad);
 const newId = () => hexOfBytes(crypto.getRandomValues(new Uint8Array(8)));
 async function leaveSquad() {
   const c = SYNC.cfg; if (!c) return; let ok = true;
@@ -2878,7 +2903,7 @@ function syncHtml() {
   if (!c) return `<b>Squad sync</b><p class="dim" style="margin:2px 0 10px;font-size:14px">Link up once, and your quest progress is shared by itself about once a minute. Item cards then show what your buddy still needs.</p>${nm}
     <div style="display:flex;gap:8px;flex-wrap:wrap"><input class="inp" id="syJoin" placeholder="Got a squad code? Paste it here" autocomplete="off" style="flex:1 1 200px;width:auto"><button class="btn pri" id="syJoinGo">Join</button><button class="btn" id="syNew" aria-expanded="${!!SYNC.form}">Start a squad</button></div>
     ${SYNC.form ? `<div style="margin-top:10px;font-size:14px">Paste your Firebase Realtime Database address. Only the person starting the squad needs this.<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px"><input class="inp" id="syUrl" placeholder="https://my-project-default-rtdb.firebaseio.com" autocomplete="off" style="flex:1 1 240px;width:auto"><button class="btn pri" id="syUrlGo">Start</button></div></div>` : ""}`;
-  const st1 = SYNC.err ? `<span style="color:var(--bad)">${esc(SYNC.err)}</span>` : SYNC.at ? (l.length ? `<span style="color:var(--pmc)">Linked with ${esc(l.map((m) => m.n).join(", "))}.</span> <span class="muted">Swaps about once a minute.</span>` : `<span style="color:var(--pmc)">Connected.</span> Nobody else is here yet. Send your buddy the squad code.`) : `<span class="muted">Connecting…</span>`;
+  const st1 = SYNC.err ? `<span style="color:var(--bad)">${esc(SYNC.err)}</span>` : SYNC.at ? (l.length ? `<span style="color:var(--pmc)">Linked with ${esc(l.map((m) => m.n).join(", "))}.</span> <span class="muted">Swaps about once a minute.${l.filter((m) => m.av && m.av !== APP.v).map((m) => ` ${esc(m.n)} is on version ${m.av}, you're on ${APP.v}.`).join("")}</span>` : `<span style="color:var(--pmc)">Connected.</span> Nobody else is here yet. Send your buddy the squad code.`) : `<span class="muted">Connecting…</span>`;
   return `<b>Squad sync</b><div style="margin:4px 0 10px;font-size:14px">${st1}</div>${nm}<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn pri" id="syCopy">Copy squad code</button><button class="btn" id="syNow">Sync now</button><button class="btn" id="syLeave">Leave squad</button></div>
     ${SYNC.show ? `<textarea class="inp" readonly style="margin-top:8px" aria-label="Squad code">${esc(syncCode())}</textarea>` : ""}<p class="muted" style="margin:8px 0 0;font-size:13px">Shares your game name, the quests you're on and how far along they are, encrypted. Anyone with the squad code can join, so only send it to people you play with.</p>`;
 }
@@ -2965,6 +2990,12 @@ function renderPlan() {
     if (o.t === "plantQuestItem" && o.qi) qitems.push({ n: o.qi, t: t.n });
     for (const g of o.keys || []) keyNeed.push({ g, have: keyIdsFor(g).some((id) => keysOwned()[id]), t: t.n });
   }
+  const hisBring = buddies().map((b) => {
+    const done = (tid, oi) => !!b.o?.[tid]?.includes(oi), it = {}, q = new Map(), ky = new Map(); const add = (id, c, why) => { if (!D.items[id]) return; const x = (it[id] ||= { id, c: 0, why: new Set() }); x.c += c || 1; x.why.add(why); };
+    for (const id of b.a) { const t = IDX.taskById[id]; if (!t) continue; for (const { o, oi } of planObjectives(t, m, done)) { if (!(o.m.length || o.pts.length || t.map)) continue; const left = Math.max(1, (o.c || 1) - (b.c?.[id]?.[oi] || 0));
+      if (o.t === "mark" && o.mk) add(o.mk, 1, t.n); if (o.t === "plantItem" && o.it?.length) add(o.it[0], left, t.n); if (o.t === "plantQuestItem" && o.qi) q.set(o.qi, t.n); for (const g of o.keys || []) ky.set(g, t.n); } }
+    return { n: b.n, it: Object.values(it), q: [...q], ky: [...ky] };
+  }).filter((x) => x.it.length || x.q.length || x.ky.length);
   const chk = LS.get("planChk", {});
   const bringRows = Object.values(bring);
   const nObj = here.reduce((a, x) => a + x.objs.length, 0);
@@ -2977,6 +3008,7 @@ function renderPlan() {
     ${bringRows.map((b) => `<label class="lrow"><input type="checkbox" data-bring="${esc(b.id)}" ${chk[m + b.id] ? "checked" : ""}> <span style="flex:1">${esc(D.items[b.id].n)}${b.c > 1 ? ` × ${b.c}` : ""}</span><span class="muted" style="font-size:12px">${esc([...b.why].join(", ").slice(0, 60))}</span></label>`).join("")}
     ${qitems.map((q) => `<div class="lrow" style="cursor:default"><span class="sw" style="background:var(--quest)"></span><span style="flex:1">${esc(q.n)}</span><span class="muted" style="font-size:12px">given by the trader · ${esc(q.t)}</span></div>`).join("")}
     ${keyNeed.map((k) => `<div class="lrow" style="cursor:default"><span class="sw" style="background:${k.have ? "var(--pmc)" : "var(--need)"}"></span><span style="flex:1">${esc(k.g)}</span><span style="font-size:12px;color:${k.have ? "var(--pmc)" : "var(--need)"}">${k.have ? "you have it" : "need"}</span></div>`).join("")}</div>` : ""}
+  ${hisBring.map((x) => { const line = (n, why, r = "") => `<div class="lrow" style="cursor:default"><span class="sw" style="background:#ff9a3d;box-shadow:0 0 0 3px #ff2f3d;margin:0 3px"></span><span style="flex:1">${esc(n)}</span><span class="muted" style="font-size:12px">${r || esc(why)}</span></div>`; return `<div class="sgrp" data-hisbring><b>${esc(x.n)} brings</b>${x.it.map((b) => line(D.items[b.id].n + (b.c > 1 ? ` × ${b.c}` : ""), [...b.why].join(", ").slice(0, 60))).join("")}${x.q.map(([n, t]) => line(n, t, `given by the trader · ${esc(t)}`)).join("")}${x.ky.map(([g, t]) => line(g, t, keyIdsFor(g).some((id) => keysOwned()[id]) ? `<span style="color:var(--pmc)">you have this key</span>` : `key · ${esc(t)}`)).join("")}</div>`; }).join("")}
   ${here.length ? here.map(({ t, objs }) => `<div class="sgrp"><div style="display:flex;justify-content:space-between;gap:8px;align-items:baseline"><b>${esc(t.n)}</b><button class="btn" data-q="${esc(t.id)}" style="height:28px">Open</button></div><div class="muted" style="font-size:13px">${esc(traderName(t.tr))}${t.k ? " · Kappa" : ""}</div>${objs.map((x) => objRow(t, x)).join("")}</div>`).join("") : `<div class="sgrp muted">None of your active quests have objectives on ${esc(mapName(m))}. ${Object.keys(prog.active).length ? "" : "Use Sync from game on the Quests tab, or Track quests by hand."}</div>`}
   ${anywhere.length ? `<div class="sgrp"><b>Can be done on any map</b>${anywhere.map(({ t, objs }) => `<div class="muted" style="font-size:13px;margin-top:8px">${esc(t.n)}</div>${objs.map((x) => objRow(t, x)).join("")}`).join("")}</div>` : ""}
   ${squadHtml(m)}
@@ -3073,10 +3105,11 @@ function drawChart() {
 const chartRO = new ResizeObserver(() => drawChart()); chartRO.observe($("#aChart"));
 
 // ============================== ITEMS ==============================
-const I = { mode: "search", sel: null };
+const I = { mode: LS.get("imode", "search"), sel: LS.get("isel", null) };
 const IGROUPS = [["prices", "Prices", [["search", "Search"], ["scan", "Item scanner"], ["price", "Price check"], ["keep", "Keep for quests"], ["barters", "Barters"], ["sales", "Flea sales"], ["restock", "Restocks"]]], ["keys", "Keys", [["keys", "My keys"]]], ["hideout", "Hideout", [["hide", "Upgrades"], ["crafts", "Crafts"], ["circle", "Cultist circle"]]]];
 const groupOf = (m) => IGROUPS.find((g) => g[2].some((x) => x[0] === m)) || IGROUPS[0];
 function renderItemModes() {
+  if (!IGROUPS.some((g) => g[2].some((x) => x[0] === I.mode))) I.mode = "search"; LS.set("imode", I.mode);
   const g = groupOf(I.mode);
   $("#iGroup").innerHTML = IGROUPS.map(([v, n]) => `<button data-g="${v}" aria-pressed="${g[0] === v}">${n}</button>`).join("");
   $$("#iGroup button").forEach((b) => b.addEventListener("click", () => { const x = IGROUPS.find((y) => y[0] === b.dataset.g); I.mode = I.last?.[x[0]] || x[2][0][0]; renderItemModes(); renderItemList(); }));
@@ -3811,7 +3844,7 @@ function bindCircle() {
   $$("[data-ccplan]").forEach((b) => b.addEventListener("click", () => { CC.plan = ccPlan(+b.dataset.ccplan) || { none: true }; renderItemList(); }));
   $("#ccUse")?.addEventListener("click", () => { CC.slots = CC.plan.rows.flatMap((r) => Array.from({ length: r.n }, () => ({ id: r.x.i.id, c: 1 }))).slice(0, 5); ccSave(); renderItemList(); });
 }
-function selectItem(id) { I.sel = id; renderItemDetail(); $$("#iList .li").forEach((b) => b.setAttribute("aria-current", b.dataset.id === id)); $("#isplit").classList.add("showd"); }
+function selectItem(id) { I.sel = id; LS.set("isel", id); renderItemDetail(); $$("#iList .li").forEach((b) => b.setAttribute("aria-current", b.dataset.id === id)); $("#isplit").classList.add("showd"); }
 function openItem(id) { showTab("items"); selectItem(id); }
 function renderItemDetail() {
   const i = D.items[I.sel]; const box = $("#iDetail");
@@ -4029,7 +4062,7 @@ function looseHtml(id) { const l = looseMaps(id); return l.length ? `<h3>Loose o
 
 // ============================== ROUTE PLANNER (from where your screenshot puts you, through the tasks you picked) ==============================
 const ROUTE = { grids: {}, start: null, picking: false, run: 0, state: "", r: null };
-const routePlan = (nn = st.map) => ({ ids: [], ext: "", ...(LS.get("route", {})[cfgKey(nn)] || {}) });
+const routePlan = (nn = st.map) => ({ ids: [], mids: [], skip: [], ext: "", ...(LS.get("route", {})[cfgKey(nn)] || {}) });
 function setRoutePlan(p, nn = st.map) { const all = LS.get("route", {}); if (p) all[cfgKey(nn)] = p; else delete all[cfgKey(nn)]; LS.set("route", all); }
 // Walking data, one picture per map (maps/nav-*.png), made from the map drawings and tarkov.dev's cut-open floor pictures. Each dot is a square about half a
 // metre wide: red says what you stand on, green which neighbours a wall cuts off, blue which ones a fence does. window.TFK_NAV holds floors, scale and stairs.
@@ -4116,8 +4149,16 @@ function routeLeg(g, a, b) {
 const next8 = (cur, q) => { const l = cur.q[cur.q.length - 1]; return Math.abs(l.x - q.x) <= 1 && Math.abs(l.y - q.y) <= 1; };
 const breathe = () => new Promise((r) => setTimeout(r));
 // what's left of the picked tasks here: one entry per objective, with every place it can be done
-function routeGoals(nn, ids) {
+// your buddies' open spots on this map, by quest
+function mateSpots(nn) {
+  const keys = new Set([nn, cfgKey(nn)]), out = [];
+  for (const [k, who] of mateObjs()) { const [id, i] = k.split("|"), t = IDX.taskById[id], oi = +i, mine = isActive(id) && !objDone(id, oi); for (const q of t.obj[oi].pts) if (keys.has(q.m) && (!M.ok || M.ok(q.p))) out.push({ t, o: t.obj[oi], oi, q, who, mine }); }
+  return out;
+}
+const planSize = (p) => p.ids.length + p.mids.length, stopName = (g) => g.t.n + (g.who && !g.mine ? ` (${g.who.join(", ")})` : "");
+function routeGoals(nn, ids, mids = []) {
   const by = new Map(), been = routeBeen(nn); for (const x of questPtsFor(nn)) if (ids.includes(x.t.id)) { const k = x.t.id + "|" + x.oi; if (!by.has(k)) by.set(k, { k, t: x.t, o: x.o, oi: x.oi, pts: [], area: [] }); by.get(k).pts.push(x.q.p); by.get(k).area.push(x.q.o || null); }
+  const skip = routePlan(nn).skip; for (const x of mateSpots(nn)) { const k = x.t.id + "|" + x.oi, has = by.get(k); if (skip.includes(k) && !(has && !has.who)) continue; if (has && !has.who) { has.duo = x.who; continue; } if (!mids.includes(x.t.id) || (has && !has.who)) continue; if (!has) by.set(k, { k, t: x.t, o: x.o, oi: x.oi, pts: [], area: [], who: x.who, mine: x.mine }); by.get(k).pts.push(x.q.p); by.get(k).area.push(x.q.o || null); }
   const all = [...by.values()], must = all.filter((g) => !g.o.opt), out = (must.length ? must : all).filter((g) => !been.hit[g.k]);
   for (const g of out) { const no = been.no[g.k] || [], left = g.pts.map((_, i) => i).filter((i) => !no.includes(spotKey(g.pts[i]))); if (left.length && left.length < g.pts.length) { g.pts = left.map((i) => g.pts[i]); g.area = left.map((i) => g.area[i]); } }
   return out;
@@ -4129,9 +4170,9 @@ function routeBeen(nn = st.map) { const b = LS.get("routeBeen", null); return b 
 const REACH = 15, REACHUP = 4;
 function routeReach(me) {
   if (!inRaid()) return; const been = routeBeen(), names = [];
-  for (const g of routeGoals(st.map, routePlan().ids)) {
+  for (const g of routeGoals(st.map, routePlan().ids, routePlan().mids)) {
     const at = g.pts.filter((p, i) => ((g.area[i] && pointInPoly(me.p[0], me.p[1], g.area[i])) || flat(p, me.p) <= REACH) && Math.abs((p[2] ?? me.p[2]) - me.p[2]) <= REACHUP && !(been.no[g.k] || []).includes(spotKey(p)));
-    if (at.length) { been.hit[g.k] = { n: g.t.n, at: at.map(spotKey), many: g.pts.length > at.length, t: Date.now() }; names.push(g.t.n); }
+    if (at.length) { been.hit[g.k] = { n: stopName(g), at: at.map(spotKey), many: g.pts.length > at.length, t: Date.now() }; names.push(stopName(g)); }
   }
   if (!names.length) return; LS.set("routeBeen", been);
   const n = [...new Set(names)]; toast(`Reached: ${n[0]}${n.length > 1 ? ` (+${n.length - 1} more)` : ""}. Off the route.`, 5000);
@@ -4168,9 +4209,9 @@ function routeStart() {
 }
 async function runRoute(fit) {
   const nn = st.map, plan = routePlan(nn), run = ++ROUTE.run; if (!D) return;
-  const goals = plan.ids.length ? routeGoals(nn, plan.ids) : [], start = routeStart();
-  const exit = plan.ext && D.maps[nn].ex.find((e) => e.p && e.n === plan.ext), home = !goals.length && !!exit && inRaid() && plan.ids.some(isActive); // every stop cleared: on to the extract
-  if ((!goals.length && !home) || !start) { ROUTE.r = null; ROUTE.state = !plan.ids.length ? "" : !goals.length && !home ? "done" : "wait"; drawRoute(); renderRoute(); renderLiveChip(); return; }
+  const goals = planSize(plan) ? routeGoals(nn, plan.ids, plan.mids) : [], start = routeStart();
+  const exit = plan.ext && D.maps[nn].ex.find((e) => e.p && e.n === plan.ext), home = !goals.length && !!exit && inRaid() && (plan.ids.some(isActive) || plan.mids.some((id) => buddies().some((b) => b.a.includes(id)))); // every stop cleared: on to the extract
+  if ((!goals.length && !home) || !start) { ROUTE.r = null; ROUTE.state = !planSize(plan) ? "" : !goals.length && !home ? "done" : "wait"; drawRoute(); renderRoute(); renderLiveChip(); return; }
   ROUTE.state = "busy"; renderRoute();
   let r = null;
   try { r = await planRoute(nn, start, goals, exit || null); } catch (e) { console.warn("route", e); }
@@ -4186,7 +4227,7 @@ function drawRoute() {
   const line = (run, first, on) => { const ll = run.pts.map(pos); if (ll.length < 2) return; if (on) L.polyline(ll, { color: "#04141c", weight: first ? 9 : 7, opacity: 0.75, interactive: false }).addTo(g); L.polyline(ll, { color: first ? "#3ddcff" : "#2a9dbd", weight: on ? (first ? 5 : 3.5) : first ? 3 : 2, opacity: on ? 1 : first ? 0.75 : 0.5, dashArray: run.gap ? "2 9" : on ? null : "5 6", interactive: false }).addTo(g); };
   for (const on of [false, true]) legs.slice().reverse().forEach((l, k) => l.runs.forEach((run) => { if ((run.f === here || !up.length) === on) line(run, k === legs.length - 1, on); }));
   legs.slice().reverse().forEach((l, k) => l.stairs.forEach((s) => { if (s.from !== here) return; const rise = up.indexOf(s.to) > up.indexOf(s.from); L.marker(pos(s.p), { zIndexOffset: 1400, icon: L.divIcon({ className: "", iconSize: [0, 0], html: `<div class="rstair${k === legs.length - 1 ? " now" : ""}">${rise ? "▲" : "▼"} ${esc(named(s.to))}</div>` }) }).on("click", () => { st.floor = s.to || null; applyFloor(); renderFloors(); }).addTo(g); }));
-  r.stops.forEach((s, i) => L.marker(pos(s.p), { zIndexOffset: 1500, opacity: up.length < 2 || floorFor(s.p) === here ? 1 : 0.6, icon: L.divIcon({ className: "", iconSize: [22, 22], iconAnchor: [24, 24], html: `<div class="rnum${i ? "" : " now"}">${i + 1}</div>` }) }).bindTooltip(s.goals.map((x) => x.t.n).filter((n, j, a) => a.indexOf(n) === j).join(", ")).addTo(g));
+  r.stops.forEach((s, i) => L.marker(pos(s.p), { zIndexOffset: 1500, opacity: up.length < 2 || floorFor(s.p) === here ? 1 : 0.6, icon: L.divIcon({ className: "", iconSize: [22, 22], iconAnchor: [24, 24], html: `<div class="rnum${i ? "" : " now"}${s.goals.every((x) => x.who && !x.mine) ? " his" : s.goals.some((x) => x.who || x.duo) ? " duo" : ""}">${i + 1}</div>` }) }).bindTooltip(s.goals.map(stopName).filter((n, j, a) => a.indexOf(n) === j).join(", ")).addTo(g));
   if (ROUTE.start && r.start === ROUTE.start.p) L.circleMarker(pos(r.start), { radius: 7, color: "#04141c", weight: 2, fillColor: "#3ddcff", fillOpacity: 1, interactive: false }).addTo(g);
   g.addTo(M.map);
 }
@@ -4195,32 +4236,39 @@ const metres = (m) => (m >= 1000 ? (m / 1000).toFixed(1) + " km" : Math.round(m)
 function renderRoute() {
   const box = $("#mapRoute"); if (!box || !D) return; const plan = routePlan(), by = {};
   for (const x of questPtsFor(st.map)) (by[x.t.id] ||= { t: x.t, o: new Set() }).o.add(x.oi);
-  const here = Object.values(by).sort((a, b) => a.t.n.localeCompare(b.t.n)), on = plan.ids.filter((id) => by[id]);
-  if (!here.length && !plan.ids.length) { box.innerHTML = ""; return; }
+  const hisBy = {}; for (const x of mateSpots(st.map)) if (!x.mine || !by[x.t.id]) { const h = (hisBy[x.t.id] ||= { t: x.t, o: new Set(), who: new Set() }); h.o.add(x.oi); x.who.forEach((n) => h.who.add(n)); }
+  const abc = (o) => Object.values(o).sort((a, b) => a.t.n.localeCompare(b.t.n)), here = abc(by), his = abc(hisBy), on = plan.ids.filter((id) => by[id]).concat(plan.mids.filter((id) => hisBy[id]));
+  if (!here.length && !his.length && !planSize(plan)) { box.innerHTML = ""; return; }
   const r = ROUTE.r, ready = ROUTE.state === "ready" && !!r && r.nn === cfgKey(st.map), c = cfgFor(st.map), hand = ready && ROUTE.start && r.start === ROUTE.start.p, open = LS.get("routeOpen", true), scroll = $(".rtl", box)?.scrollTop || 0;
   const warn = (o) => (o.includes("gap") ? `<span class="pill fir2">No way in drawn</span>` : o.length ? `<span class="pill fir2">Crosses ${o.map((k) => ({ danger: "a danger zone", fence: "a fence", water: "water", wall: "a wall with no door drawn", steps: "a floor with no stairs drawn" })[k]).filter(Boolean).join(", ")}</span>` : "");
   const floor = (p) => { const n = c.layers?.length ? floorName(p, c) : ""; return n ? ` · ${esc(n)}` : ""; };
-  const hit = routeBeen().hit, been = Object.entries(hit).filter(([k]) => { const [id, oi] = k.split("|"); return on.includes(id) && by[id].o.has(+oi); }).sort((a, b) => b[1].t - a[1].t);
-  const nums = {}; if (ready) r.stops.forEach((s, i) => s.goals.forEach((x) => (nums[x.t.id] ||= new Set()).add(i)));
-  const row = ({ t, o }) => `<div class="lrow"><label><input type="checkbox" data-rt="${esc(t.id)}"${plan.ids.includes(t.id) ? " checked" : ""}><span class="rtn" title="${esc(t.n)}">${esc(t.n)}</span></label>${[...(nums[t.id] || [])].slice(0, 4).map((i) => `<button class="rnum${i ? "" : " now"}" data-rgo="${i}" title="Show stop ${i + 1}">${i + 1}</button>`).join("") || ([...o].every((oi) => hit[t.id + "|" + oi]) ? `<span class="c" title="Reached this raid">✓</span>` : `<span class="c">${o.size}</span>`)}</div>`;
+  const hit = routeBeen().hit, been = Object.entries(hit).filter(([k]) => { const [id, oi] = k.split("|"); return on.includes(id) && (by[id]?.o.has(+oi) || hisBy[id]?.o.has(+oi)); }).sort((a, b) => b[1].t - a[1].t);
+  const nums = {}; if (ready) r.stops.forEach((s, i) => s.goals.forEach((x) => (nums[(x.who && !x.mine ? "m" : "") + x.t.id] ||= new Set()).add(i)));
+  const row = ({ t, o, who }) => `<div class="lrow"><label><input type="checkbox" data-${who ? "rm" : "rt"}="${esc(t.id)}"${(who ? plan.mids : plan.ids).includes(t.id) ? " checked" : ""}><span class="rtn" title="${esc(t.n)}">${esc(t.n)}</span></label>${[...(nums[(who ? "m" : "") + t.id] || [])].slice(0, 4).map((i) => `<button class="rnum${i ? "" : " now"}" data-rgo="${i}" title="Show stop ${i + 1}">${i + 1}</button>`).join("") || ([...o].every((oi) => hit[t.id + "|" + oi]) ? `<span class="c" title="Reached this raid">✓</span>` : `<span class="c">${o.size}</span>`)}</div>`;
   const s = ready && r.stops[0], exits = D.maps[st.map].ex.filter((e) => e.p && (!M.ok || M.ok(e.p)) && (RAID.side === "scav" ? e.f !== "pmc" : e.f !== "scav")).map((e) => e.n).filter((n, i, a) => a.indexOf(n) === i).sort();
-  const next = s ? `<div class="rts"><span class="rnum now">1</span><button class="rtgo" data-rgo="0"><b>${esc(s.goals[0].t.n)}</b><small>${metres(s.leg.m)}${floor(s.p)}${s.goals[0].pts.length > 1 ? ` · nearest of ${s.goals[0].pts.length} spots` : ""}</small>${warn(s.leg.over)}</button><button class="btn rtok" id="rtDone" title="Mark this stop done">Done</button></div>` : ready && r.exit ? `<div class="rts"><span class="rnum out">⇥</span><button class="rtgo" id="rtOut"><b>${esc(r.exit.n)}</b><small>${metres(r.exit.leg.m)}${floor(r.exit.p)} · last leg</small>${warn(r.exit.leg.over)}</button></div>` : "";
+  const next = s ? `<div class="rts"><span class="rnum now">1</span><button class="rtgo" data-rgo="0"><b>${esc(stopName(s.goals[0]))}</b><small>${metres(s.leg.m)}${s.goals[0].duo ? ` · ${esc(s.goals[0].duo.join(", "))} too` : ""}${floor(s.p)}${s.goals[0].pts.length > 1 ? ` · nearest of ${s.goals[0].pts.length} spots` : ""}</small>${warn(s.leg.over)}</button><button class="btn rtok" id="rtDone" title="${s.goals.some((x) => !x.who || x.mine) ? "Mark this stop done" : "Take this stop off your route. It stays on your buddy's list"}">${s.goals.some((x) => !x.who || x.mine) ? "Done" : "Skip"}</button></div>` : ready && r.exit ? `<div class="rts"><span class="rnum out">⇥</span><button class="rtgo" id="rtOut"><b>${esc(r.exit.n)}</b><small>${metres(r.exit.leg.m)}${floor(r.exit.p)} · last leg</small>${warn(r.exit.leg.over)}</button></div>` : "";
   const did = been.slice(0, 3).map(([k, h]) => `<div class="rts"><span class="rnum out">✓</span><div class="rtgo dim"><b>${esc(h.n)}</b><small>Reached</small></div><button class="btn rtok" data-rback="${esc(k)}" title="${h.many ? "Wasn't here: try the next possible spot" : "Put this stop back on the route"}">${h.many ? "Not here" : "Put back"}</button></div>`).join("");
-  const msg = !on.length ? (plan.ids.length ? "Nothing left to do here for those tasks." : "Tick the tasks you want to run. You can change them any time, also mid-raid.") : ROUTE.state === "busy" ? "Working out the route…" : ROUTE.state === "fail" ? "Couldn't work out a route here." : ROUTE.state === "done" ? "Every stop reached. Pick an extract under End at for the way out." : ready && !r.stops.length ? "Every stop reached. This is the way out." : ready ? `${plural(r.stops.length, "stop")}, about ${metres(r.m)}${r.exit ? ` to ${esc(r.exit.n)}` : ""}.${r.more ? ` ${r.more} further away left out.` : ""}${r.drawn ? "" : " Straight lines: the walking data for this map didn't load."}` : "Take your first screenshot in raid and the route draws itself from there.";
-  box.innerHTML = `<div class="rt"><div class="fh"><button class="rth" id="rtFold" aria-expanded="${open}">Route</button>${open && here.length > 1 && on.length < here.length ? `<button class="btn" id="rtAll">All</button>` : ""}${plan.ids.length ? `<button class="btn" id="rtX">Clear</button>` : ""}</div>${next}${did}
-    ${open ? `<div class="rtl">${here.map(row).join("")}</div>${on.length ? `<label class="rtx">End at <select class="inp" id="rtExt"><option value="">the last task</option>${exits.map((n) => `<option${n === plan.ext ? " selected" : ""}>${esc(n)}</option>`).join("")}</select></label>` : ""}` : ""}
+  const msg = !on.length ? (planSize(plan) ? "Nothing left to do here for those tasks." : "Tick the tasks you want to run. You can change them any time, also mid-raid.") : ROUTE.state === "busy" ? "Working out the route…" : ROUTE.state === "fail" ? "Couldn't work out a route here." : ROUTE.state === "done" ? "Every stop reached. Pick an extract under End at for the way out." : ready && !r.stops.length ? "Every stop reached. This is the way out." : ready ? `${plural(r.stops.length, "stop")}, about ${metres(r.m)}${r.exit ? ` to ${esc(r.exit.n)}` : ""}.${r.more ? ` ${r.more} further away left out.` : ""}${r.drawn ? "" : " Straight lines: the walking data for this map didn't load."}` : "Take your first screenshot in raid and the route draws itself from there.";
+  box.innerHTML = `<div class="rt"><div class="fh"><button class="rth" id="rtFold" aria-expanded="${open}">Route</button>${open && here.length + his.length > 1 && on.length < here.length + his.length ? `<button class="btn" id="rtAll">All</button>` : ""}${planSize(plan) ? `<button class="btn" id="rtX">Clear</button>` : ""}</div>${next}${did}
+    ${open ? `<div class="rtl">${here.map(row).join("")}${his.length ? `<div class="collapse" style="padding:8px 2px 2px;cursor:default"><span>${((n) => (n.length === 1 ? esc(n[0]) + "'s" : "Your squad's"))([...new Set(his.flatMap((h) => [...h.who]))])}</span></div>${his.map(row).join("")}` : ""}</div>${on.length ? `<label class="rtx">End at <select class="inp" id="rtExt"><option value="">the last task</option>${exits.map((n) => `<option${n === plan.ext ? " selected" : ""}>${esc(n)}</option>`).join("")}</select></label>` : ""}` : ""}
     ${open || on.length ? `<div class="rtm">${msg}</div>` : ""}${open && on.length && ROUTE.state !== "busy" && (!ready || hand) ? `<button class="btn rtbtn" id="rtPick">${ROUTE.picking ? "Now click the map" : hand ? "Move the start" : "Or click a starting point"}</button>` : ""}</div>`;
   const list = $(".rtl", box); if (list) list.scrollTop = scroll;
   $("#rtFold").addEventListener("click", () => { LS.set("routeOpen", !open); renderRoute(); });
   $$("[data-rt]", box).forEach((i) => i.addEventListener("change", () => { const p = routePlan(); setRoutePlan({ ...p, ids: i.checked ? [...p.ids.filter((x) => x !== i.dataset.rt), i.dataset.rt] : p.ids.filter((x) => x !== i.dataset.rt) }); runRoute(); }));
+  $$("[data-rm]", box).forEach((i) => i.addEventListener("change", () => { const p = routePlan(), id = i.dataset.rm; setRoutePlan({ ...p, skip: p.skip.filter((k) => !k.startsWith(id + "|")), mids: i.checked ? [...p.mids.filter((x) => x !== id), id] : p.mids.filter((x) => x !== id) }); runRoute(); }));
   $("#rtExt")?.addEventListener("change", (e) => { setRoutePlan({ ...routePlan(), ext: e.target.value }); runRoute(); });
-  $("#rtAll")?.addEventListener("click", () => { setRoutePlan({ ...plan, ids: here.map((x) => x.t.id) }); runRoute(); });
+  $("#rtAll")?.addEventListener("click", () => { setRoutePlan({ ...plan, ids: here.map((x) => x.t.id), mids: his.map((x) => x.t.id), skip: [] }); runRoute(); });
   $("#rtX")?.addEventListener("click", clearRoute);
   $("#rtPick")?.addEventListener("click", () => { ROUTE.picking = !ROUTE.picking; $("#map").style.cursor = ROUTE.picking ? "crosshair" : ""; renderRoute(); });
   $$("[data-rgo]", box).forEach((b) => b.addEventListener("click", () => { const g = r.stops[+b.dataset.rgo]; goFloor([g.p]); M.map.flyTo(pos(g.p), Math.max(M.map.getZoom(), 3.5), { duration: 0.6 }); }));
   $("#rtOut")?.addEventListener("click", () => { goFloor([r.exit.p]); M.map.flyTo(pos(r.exit.p), Math.max(M.map.getZoom(), 3.5), { duration: 0.6 }); });
   $$("[data-rback]", box).forEach((b) => b.addEventListener("click", () => routeBack(b.dataset.rback)));
-  $("#rtDone")?.addEventListener("click", () => { for (const x of s.goals) setObj(x.t.id, x.oi, true); afterProg(); });
+  $("#rtDone")?.addEventListener("click", () => {
+    const own = s.goals.filter((x) => !x.who || x.mine), theirs = s.goals.filter((x) => x.who && !x.mine); for (const x of own) setObj(x.t.id, x.oi, true);
+    if (theirs.length && inRaid()) { const been = routeBeen(); for (const x of theirs) been.hit[x.k] = { n: stopName(x), at: x.pts.map(spotKey), many: false, t: Date.now() }; LS.set("routeBeen", been); } // his quest is his to finish: this only clears it off your route
+    else if (theirs.length) { const p = routePlan(); setRoutePlan({ ...p, skip: [...p.skip, ...theirs.map((x) => x.k)] }); }
+    own.length ? afterProg() : runRoute();
+  });
 }
 function clearRoute() { setRoutePlan(null); Object.assign(ROUTE, { start: null, picking: false, r: null, state: "" }); ROUTE.run++; $("#map").style.cursor = ""; drawRoute(); renderRoute(); renderLiveChip(); }
 // the map was clicked while choosing a start by hand (planning before the raid)
@@ -4228,17 +4276,18 @@ function routeClick(e) { if (!ROUTE.picking) return; ROUTE.picking = false; $("#
 // a raid began or ended: once it's over, its last position no longer counts
 function routeTurn(on) { miniTurn(on); if (!on && LIVE.me) ROUTE.over = Date.now(); runRoute(); }
 // a map was put up: same map, same route; a different one gets its own
-function routeMap() { if (ROUTE.r && ROUTE.r.nn === cfgKey(st.map)) { drawRoute(); renderRoute(); return; } ROUTE.picking = false; $("#map").style.cursor = ""; if (routePlan().ids.length) routeGrid(st.map); runRoute(); }
+function routeMap() { if (ROUTE.r && ROUTE.r.nn === cfgKey(st.map)) { drawRoute(); renderRoute(); return; } ROUTE.picking = false; $("#map").style.cursor = ""; if (planSize(routePlan())) routeGrid(st.map); runRoute(); }
 // a new in-raid screenshot: the first one of a raid draws the route and shows all of it, later ones redraw from where you are now
 function routeShot() {
-  if (!routePlan().ids.length || !LIVE.me || cfgKey(LIVE.me.nn) !== cfgKey(st.map)) return;
+  if (!planSize(routePlan()) || !LIVE.me || cfgKey(LIVE.me.nn) !== cfgKey(st.map)) return;
   const raid = RAID.start || "none", first = ROUTE.raid !== raid || ROUTE.state !== "ready" || !!ROUTE.start; ROUTE.raid = raid; ROUTE.start = null; ROUTE.picking = false; $("#map").style.cursor = ""; if (!first) routeReach(LIVE.me); return runRoute(first);
 }
 function routeToggle(id) { const p = routePlan(), on = p.ids.includes(id); setRoutePlan({ ...p, ids: on ? p.ids.filter((x) => x !== id) : [...p.ids, id] }); return runRoute(true); }
+function routeToggleHis(id) { const p = routePlan(), on = p.mids.includes(id); setRoutePlan({ ...p, skip: p.skip.filter((k) => !k.startsWith(id + "|")), mids: on ? p.mids.filter((x) => x !== id) : [...p.mids, id] }); return runRoute(true); }
 const inRoute = (id, nn = st.map) => routePlan(nn).ids.includes(id);
 async function routeTasks(nn, ids) { setRoutePlan({ ...routePlan(nn), ids }, nn); LS.set("routeOpen", true); await goSpot(nn); await runRoute(true); }
 // next stop for the strip at the bottom of the map, which also shows in the pinned window
-function routeNext() { const r = ROUTE.r; if (ROUTE.state !== "ready" || !r || r.nn !== cfgKey(st.map)) return ""; if (!r.stops.length) return r.exit ? `Way out: <b>${esc(r.exit.n)}</b>, ${metres(r.exit.leg.m)}` : ""; const s = r.stops[0]; return `Next: <b>${esc(s.goals[0].t.n)}</b>, ${metres(s.leg.m)}${r.stops.length > 1 ? ` · ${r.stops.length - 1} more` : ""}`; }
+function routeNext() { const r = ROUTE.r; if (ROUTE.state !== "ready" || !r || r.nn !== cfgKey(st.map)) return ""; if (!r.stops.length) return r.exit ? `Way out: <b>${esc(r.exit.n)}</b>, ${metres(r.exit.leg.m)}` : ""; const s = r.stops[0]; return `Next: <b>${esc(stopName(s.goals[0]))}</b>, ${metres(s.leg.m)}${r.stops.length > 1 ? ` · ${r.stops.length - 1} more` : ""}`; }
 
 // ============================== SEARCH EVERYTHING ==============================
 const PAL = { sel: 0, res: [] };
@@ -4307,6 +4356,15 @@ document.addEventListener("keydown", (e) => {
 
 // ============================== SETTINGS ==============================
 const KEYS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("").concat(["F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10", "F11", "F12"]);
+const SETS = [["game", "Game", ["Game mode", "Faction", "Your level", "Trader levels", "Fence reputation", "Game sync", "My logs are from", "PvP progress from", "Keep syncing while open", "Only count logs since", "Tarkov folder"]], ["map", "Map and overlay", ["Pin on top of the game", "See-through", "Item scanner", "Mini map corner", "Mini map on its own", "Live position", "Screenshot reading", "Clean up position screenshots"]], ["keys", "Hotkeys", ["Show / hide hotkey", "Price check hotkey", "Scan hotkey", "Click-through hotkey", "Mini map hotkey"]], ["alerts", "Alerts", ["Raid time warnings", "Alert volume", "Match found alert", "Scav ready alert", "Flea sale alert", "Insurance alert"]], ["squad", "Squad", ["Squad sync"]], ["look", "Look", ["Colors", "Logo"]], ["data", "Data and version", ["Data", "Version", "Your progress"]]];
+// one section at a time. A row that isn't listed goes with the one above it
+function settingsNav() {
+  const cur = SETS.some((x) => x[0] === LS.get("setSec", "")) ? LS.get("setSec", "") : "game", box = $("#setBody"); let sec = "game";
+  for (const g of $$(".sgrp", box)) { let any = false; for (const row of $$(".srow", g)) { const t = $("b", row)?.textContent.trim(), hit = SETS.find((x) => x[2].includes(t)); if (hit) sec = hit[0]; const on = sec === cur; row.classList.toggle("off", !on); any ||= on; } g.classList.toggle("off", !any); }
+  $("h2", box).insertAdjacentHTML("afterend", `<div class="setnav" role="group" aria-label="Settings sections">${SETS.map(([k, n]) => `<button class="chip" data-ss="${k}" aria-pressed="${k === cur}">${n}</button>`).join("")}</div>`);
+  $$("[data-ss]", box).forEach((b) => b.addEventListener("click", () => { LS.set("setSec", b.dataset.ss); renderSettings(); $("#v-settings").scrollTop = 0; $(`[data-ss=${b.dataset.ss}]`)?.focus({ preventScroll: true }); }));
+  $("#sSquad").addEventListener("click", openSquad); $("#sNews").addEventListener("click", () => { LS.set("seenApp", ""); dirtyTabs.add("home"); showTab("home"); $("#v-home").scrollTop = 0; });
+}
 function renderSettings() {
   const inApp = !!desktop?.window && !!desktop?.fs;
   const seg = (id, opts, val) => `<div class="seg" id="${id}">${opts.map(([v, n]) => `<button data-v="${esc(v)}" aria-pressed="${val === v}">${esc(n)}</button>`).join("")}</div>`;
@@ -4324,7 +4382,7 @@ function renderSettings() {
   </div>
   <div class="sgrp">
     <div class="srow" style="grid-template-columns:1fr"><div><b>Trader levels</b><p>Used for "can buy" in the Ammo tab. Auto guesses from your level; set the exact level if reputation is holding a trader back.</p></div>
-    <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px">${["prapor", "therapist", "skier", "peacekeeper", "mechanic", "ragman", "jaeger"].map((nn) => { const o = LS.get("ll." + st.mode, {})[nn] || 0; return `<label style="display:flex;align-items:center;gap:6px;font-size:14px"><span style="flex:1">${esc(D ? traderName(nn) : nn)}</span><select class="inp" data-ll="${nn}" style="width:104px;height:30px"><option value="0"${!o ? " selected" : ""}>Auto${D ? " (" + traderLL0(nn) + ")" : ""}</option>${[1, 2, 3, 4].map((l) => `<option value="${l}"${o === l ? " selected" : ""}>LL${l}</option>`).join("")}</select></label>`; }).join("")}</div></div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(205px,1fr));gap:8px 18px">${["prapor", "therapist", "skier", "peacekeeper", "mechanic", "ragman", "jaeger"].map((nn) => { const o = LS.get("ll." + st.mode, {})[nn] || 0; return `<label style="display:flex;align-items:center;gap:6px;font-size:14px"><span style="flex:1">${esc(D ? traderName(nn) : nn)}</span><select class="inp" data-ll="${nn}" style="width:104px;flex:none;height:30px"><option value="0"${!o ? " selected" : ""}>Auto${D ? " (" + traderLL0(nn) + ")" : ""}</option>${[1, 2, 3, 4].map((l) => `<option value="${l}"${o === l ? " selected" : ""}>LL${l}</option>`).join("")}</select></label>`; }).join("")}</div></div>
   </div>
   <div class="sgrp">
     <div class="srow"><div><b>Show / hide hotkey</b><p>Works while Tarkov has focus. Run Tarkov in <b>Borderless</b> mode so the window can sit on top.</p></div><div style="display:flex;gap:6px">${seg("sMods", [["Control+Shift", "Ctrl+Shift"], ["Alt+Shift", "Alt+Shift"]], st.mods)}<select class="inp" id="sKey" style="width:80px">${KEYS.map((k) => `<option${k === st.key ? " selected" : ""}>${k}</option>`).join("")}</select></div></div>
@@ -4360,11 +4418,16 @@ function renderSettings() {
     <div class="srow"><div><b>Tarkov folder</b><p>${LOGS.found ? "Found logs at " + esc(LOGS.found) + "." : "Found automatically. If it isn't, paste the folder Tarkov is installed in."}</p></div><input class="inp" id="sLogPath" placeholder="C:\\Battlestate Games\\EFT" value="${esc(LOGS.path)}" style="width:240px"></div>
   </div>
   <div class="sgrp">
+    <div class="srow"><div><b>Squad sync</b><p>${!SYNC.cfg ? "Not set up. Link with a buddy to share quest progress." : SYNC.err ? esc(SYNC.err) : mates().length ? `Linked with ${esc(mates().map((x) => x.n + (x.av ? ` (version ${x.av})` : "")).join(", "))}.` : "Connected. Waiting for your buddy to join."}</p></div><button class="btn" id="sSquad">${SYNC.cfg ? "Open squad" : "Set it up"}</button></div>
+  </div>
+  <div class="sgrp">
     <div class="srow"><div><b>Data</b><p>${D ? `${fmt(Object.keys(D.items).length)} items, ${D.tasks.length} quests, ${mapList().length} maps. Updated ${new Date(D.at).toLocaleString()}.` : "Not loaded yet."} Updates itself every few hours.</p></div><button class="btn" id="sRefresh"${desktop?.childProcess ? "" : " disabled"}>Update now</button></div>
+    <div class="srow"><div><b>Version</b><p>Field Kit ${APP.v}. Updates come through Claude, and each one needs a restart and Allow.</p></div><button class="btn" id="sNews">What's new</button></div>
     <div class="srow"><div><b>Your progress</b><p>${doneN} quests done, ${actN} tracked. Quests, counters, keys, hideout, flea sales, raids, insurance and trader levels are saved on this PC automatically, with yesterday's copy kept too. Copy moves all of it to another PC.</p></div><div style="display:flex;gap:6px"><button class="btn" id="sCopy">Copy</button><button class="btn" id="sReset">Reset</button></div></div>
     <div class="srow" style="grid-template-columns:1fr"><textarea class="inp" id="sImport" placeholder="Paste a progress backup here and press Restore"></textarea><div><button class="btn" id="sRestore">Restore</button></div></div>
   </div>
   <p class="muted" style="font-size:13px">Data and map drawings from <a href="https://tarkov.dev" target="_blank" rel="noopener">tarkov.dev</a>, an open-source community project. Route walls and doors are worked out from the same drawings and floor pictures; Icebreaker's stairs follow the ship plan by <a href="https://reemr.se" target="_blank" rel="noopener">re3mr</a> (CC BY-NC-SA 4.0). Map SVGs by tarkov.dev contributors, licensed CC BY-NC-SA 4.0. Not affiliated with Battlestate Games.</p>`;
+  settingsNav();
   const segOn = (id, fn) => $$(`#${id} button`).forEach((b) => b.addEventListener("click", () => fn(b.dataset.v)));
   const newLook = (v) => { setExtra("look", v); applyLook(); if (st.tab === "map") buildMap(); else M.stale = 1; if (D) for (const x of ["home", "ammo", "items"]) dirtyTabs.add(x); };
   $$("#setBody [data-pal]").forEach((b) => b.addEventListener("click", () => { const id = b.dataset.pal; newLook(id === "custom" ? { p: "custom", ...(LS.get("lookOwn", null) || (({ bg, acc, flag }) => ({ bg, acc, flag }))(curLook())) } : { p: id }); renderSettings(); }));
@@ -5073,7 +5136,7 @@ function centerMini() {
 function renderMini() {
   if (!st.mini || !D) return; const el = $("#mini"), r = ROUTE.state === "ready" && ROUTE.r && ROUTE.r.nn === cfgKey(st.map) ? ROUTE.r : null, s = r && r.stops[0], c = cfgFor(st.map), on = inRaid(), left = on ? raidLeft() : 0;
   const fl = (p) => (c?.layers?.length ? floorName(p, c) : ""), row = (n, cls, name, m) => `<div><span class="rnum ${cls}">${n}</span><b>${esc(name)}</b><span>${m}</span></div>`;
-  const top = s ? row(1, "now", s.goals[0].t.n, metres(s.leg.m)) : r && r.exit ? row("⇥", "out", r.exit.n, metres(r.exit.leg.m)) : `<div><b>${esc(mapName(st.map))}</b></div>`;
+  const top = s ? row(1, "now", stopName(s.goals[0]), metres(s.leg.m)) : r && r.exit ? row("⇥", "out", r.exit.n, metres(r.exit.leg.m)) : `<div><b>${esc(mapName(st.map))}</b></div>`;
   const where = s ? fl(s.p) : "", more = s ? [r.stops.length > 1 ? `${r.stops.length - 1} more` : "Last stop", where].filter(Boolean).join(" · ") : r && r.exit ? "Way out" : ROUTE.state === "done" ? "Every stop reached" : ROUTE.state === "busy" ? "Working out the route…" : !LIVE.on ? "Live position is off" : "Screenshot to update";
   const html = `${top}<div class="m2"><span>${esc(more)}</span>${on ? `<span style="${left < 5 * 60e3 ? "color:var(--red);font-weight:700" : ""}">${fmtClock(left)}</span>` : ""}</div>`;
   if (el.dataset.h !== html) { el.dataset.h = html; el.innerHTML = html; }
@@ -5121,9 +5184,9 @@ const dirtyTabs = new Set();
 function renderTab(v) {
   if (!D || !dirtyTabs.has(v)) return;
   dirtyTabs.delete(v);
-  if (v === "quests") { renderQuestFilters(); renderQuestList(); renderQuestDetail(); }
+  if (v === "quests") { Q.sel = IDX.taskById[Q.sel] ? Q.sel : D.tasks.find((t) => isActive(t.id))?.id || null; renderQuestFilters(); renderQuestList(); renderQuestDetail(); }
   else if (v === "ammo") { renderAmmoChips(); renderAmmo(); }
-  else if (v === "items") { renderItemModes(); renderItemList(); }
+  else if (v === "items") { renderItemModes(); renderItemList(); if (I.sel) renderItemDetail(); }
   else if (v === "settings") renderSettings();
   else if (v === "plan") renderPlan();
   else if (v === "home") renderHome();
@@ -5163,7 +5226,7 @@ async function startDesktop() {
       if (latestLogFolder.mts && latestLogFolder.mts === LOGS.syncedMts) return;
       LOGS.syncedMts = latestLogFolder.mts; syncLogs({ quiet: true });
     }, 60e3);
-    startLive(); startScan(); SYNC.cfg ||= LS.get("sync", null); if (SYNC.cfg) syncNow();
+    startLive(); startScan(); SYNC.cfg ||= LS.get("sync", null); squadChip(); if (SYNC.cfg) syncNow();
     if (!M.trT) { M.trT = setInterval(refreshTraders, 10 * 60e3); setTimeout(refreshTraders, 5000); }
     renderSettings();
   } else if (!D) gate(perm === "denied" ? "denied" : perm === "prompt" ? "connect" : "unavail");
