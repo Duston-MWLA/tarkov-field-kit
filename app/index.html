@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Tarkov Field Kit</title>
-<meta name="tfk-version" content="1.9.0">
+<meta name="tfk-version" content="1.9.1">
 <meta name="claude:search" content="Escape from Tarkov companion app for a Windows PC, in midnight blue with red and white accents. Interactive maps with extracts, keys, bosses and loot, a quest tracker that reads the game's logs, a raid planner, ammo chart, live item prices, keys, hideout shopping list, flea sales log, Scav and raid timers, an item scanner that shows a card beside whatever you point at, and squad sync with a buddy. Installs as a desktop app that can sit on top of the game.">
 <script type="application/json" id="claude-artifacts-manifest">{"permissions": ["full-access", "overlay", "shortcuts", "menu-bar", "notifications"]}</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -1661,7 +1661,7 @@ const st = {
   mini: false, miniKey: LS.get("miniKey", "B"), scanKey: LS.get("scanKey", "S"), miniAuto: LS.get("miniAuto", false),
 };
 st.lay.mate ??= true; st.lay.val ??= true; // buddies' quests, on unless switched off
-const APP = { v: "1.9.0", repo: 1512775409, news: ["<b>Valuable loose loot on the map.</b> Cyan dots mark spots where bitcoins, LEDX, graphics cards, keycards and the like can spawn. The raid panel lists the closest ones after each position screenshot. Pick what counts as valuable, or switch it off, under Route and layers.", "<b>Survived or died, by itself.</b> Field Kit reads the end screen after a raid and marks how it went. If it misses one, you can still click it here or in the raid history.", "<b>Your buddy on the map.</b> In a raid together, a red arrow shows where his last position screenshot was. You both need 1.9.0 and squad sync.", "<b>Trader levels from a screenshot.</b> Settings, Game, Trader levels. Buying and trade tips then go by your real levels.", "<b>Update notice.</b> Home tells you when a newer Field Kit is out.", "<b>Less to look after.</b> The packing list clears after each PMC raid, and your hotkeys and alert choices are backed up with your progress.", "<b>Fixed:</b> a kill count that isn't finished can't tick the objective, spots ticked by a position screenshot come off if you had to survive and didn't, the map no longer opens tiny when the photo can't download, and the item scanner copes with Tarkov's slashed zeros and long names on two lines."] };
+const APP = { v: "1.9.1", repo: 1512775409, news: ["<b>The scanner reads long names.</b> Guns, magazines and anything with a lot of numbers in its name now get their card, even when a few characters are misread.", "<b>Valuable loose loot on the map.</b> Cyan dots mark spots where bitcoins, LEDX, graphics cards, keycards and the like can spawn. The raid panel lists the closest ones after each position screenshot. Pick what counts as valuable, or switch it off, under Route and layers.", "<b>Survived or died, by itself.</b> Field Kit reads the end screen after a raid and marks how it went. If it misses one, you can still click it here or in the raid history.", "<b>Your buddy on the map.</b> In a raid together, a red arrow shows where his last position screenshot was. You both need 1.9.0 and squad sync.", "<b>Trader levels from a screenshot.</b> Settings, Game, Trader levels. Buying and trade tips then go by your real levels.", "<b>Update notice.</b> Home tells you when a newer Field Kit is out.", "<b>Less to look after.</b> The packing list clears after each PMC raid, and your hotkeys and alert choices are backed up with your progress.", "<b>Fixed:</b> a kill count that isn't finished can't tick the objective, spots ticked by a position screenshot come off if you had to survive and didn't, and the map no longer opens tiny when the photo can't download."] };
 let D = null; // dataset
 let desktop = null;
 let prog = loadProg();
@@ -3926,8 +3926,17 @@ function holdCard() {
 const SCN = { on: LS.get("scanOn", true), auto: LS.get("scanAuto", true), p: null, state: "off", why: "", buf: "", log: LS.get("scanLog", []), last: null, ov: "unknown", tries: 0 };
 // letters that text recognition mixes up count as the same letter
 const canon = (s) => String(s).toLowerCase().normalize("NFKD").replace(/[0@øθ]/g, "o").replace(/[1|!íì]/g, "l").replace(/i/g, "l").replace(/5/g, "s").replace(/8/g, "b").replace(/rn/g, "m").replace(/[^a-z0-9]/g, "");
-// 0, 8, B, D and Q look much alike in Tarkov's lettering. For a long name that's right in every other letter, that's close enough, if only one item fits
-const loose = (c) => c.replace(/[bdq]/g, "o");
+// Reading a long name nearly always gets a character or two wrong, and in Tarkov's lettering it's mostly the numbers: zeros have a slash, sixes look like a G.
+// So count what's off: a lookalike costs half a point, a wrong letter one, a wrong number two (a 20-round magazine is not a 30-round one)
+const ALIKE = ["obdqg69c", "l7tj", "z27", "a4", "3b", "s6"], alike = (a, b) => ALIKE.some((x) => x.includes(a) && x.includes(b)), dig = (c) => c >= "0" && c <= "9";
+const mark = (t) => String(t).split(/(\s+)/).map((w) => (/[a-z0-9]/i.test(w) ? w.replace(/[^\sa-z0-9.,\-()'"“”‘’:/+&_|!\u00c0-\u024f\u0400-\u04ff@\u03b8]/gi, "\u0001") : w)).join("").split("\u0001").map(canon).join("?");
+function offCost(a, b, max = 99) {
+  const miss = (c) => (c === "?" ? 0.5 : dig(c) ? 2 : 1); let row = [0]; for (let j = 0; j < b.length; j++) row.push(row[j] + miss(b[j]));
+  for (let i = 0; i < a.length; i++) { const next = [row[0] + miss(a[i])]; let low = next[0];
+    for (let j = 0; j < b.length; j++) { const p = a[i], q = b[j], sub = p === q ? 0 : p === "?" || q === "?" || alike(p, q) ? 0.5 : dig(p) || dig(q) ? 2 : 1; next.push(Math.min(row[j] + sub, row[j + 1] + miss(p), next[j] + miss(q))); if (next[j + 1] < low) low = next[j + 1]; }
+    row = next; if (low > max) return 99; }
+  return row[b.length];
+}
 const grams = (c) => { const s = new Set(); for (let i = 0; i < c.length - 1; i++) s.add(c.slice(i, i + 2)); return s; };
 const wordsOf = (n) => String(n).split(/\s+/).map((w) => ({ c: canon(w), num: /\d/.test(w) })).filter((w) => w.c);
 // how many letters are off between a word and the best-fitting stretch of some text
@@ -3940,13 +3949,13 @@ function offBy(w, txt) {
 const wordsFit = (ws, txt) => ws.every((w) => offBy(w.c, txt) <= (w.num || w.c.length < 4 ? 0 : w.c.length < 7 ? 1 : w.c.length < 11 ? 2 : 3));
 function scanIndex() {
   if (IDX.scan) return IDX.scan;
-  const full = new Map(), short = new Map(), list = [], by = new Map(), near = new Map();
+  const full = new Map(), short = new Map(), list = [], by = new Map();
   for (const { i } of IDX.itemList) {
     const c = canon(i.n), s = canon(i.s); if (c.length < 2) continue;
-    if (!full.has(c)) { full.set(c, i.id); if (c.length > 15) { const z = loose(c); near.set(z, near.has(z) ? null : i.id); } const g = grams(c), n = list.push({ id: i.id, c, g: g.size, w: wordsOf(i.n) }) - 1; for (const x of g) { let a = by.get(x); if (!a) by.set(x, (a = [])); a.push(n); } }
+    if (!full.has(c)) { full.set(c, i.id); const g = grams(c), n = list.push({ id: i.id, c, g: g.size, w: wordsOf(i.n) }) - 1; for (const x of g) { let a = by.get(x); if (!a) by.set(x, (a = [])); a.push(n); } }
     if (s.length > 1) short.set(s, short.has(s) && short.get(s) !== i.id ? null : i.id); // two items with one short name: can't tell
   }
-  return (IDX.scan = { full, short, list, by, near });
+  return (IDX.scan = { full, short, list, by });
 }
 // the one full name that fits some text, scored 0 to 1. Two that fit about equally well: no answer
 function closest(text) {
@@ -3954,6 +3963,19 @@ function closest(text) {
   for (const x of g) for (const n of X.by.get(x) || []) hits.set(n, (hits.get(n) || 0) + 1);
   const top = [...hits].map(([n, h]) => ({ e: X.list[n], s: (2 * h) / (g.size + X.list[n].g) })).filter((x) => x.s >= 0.7).sort((a, b) => b.s - a.s).slice(0, 8), fit = top.filter((x) => wordsFit(x.e.w, c) && wordsFit(tw, x.e.c));
   return fit[0] && (!fit[1] || fit[0].s - fit[1].s >= 0.04) ? { id: fit[0].e.id, s: fit[0].s, c: fit[0].e.c } : null;
+}
+// short words and codes carry the difference (HP and JHP, PS12 and PS12A), so each of them has to be there, lookalikes aside
+function offIn(w, txt) { let row = new Array(txt.length + 1).fill(0), miss = (c) => (c === "?" ? 0.5 : dig(c) ? 2 : 1); for (let i = 0; i < w.length; i++) { const next = [row[0] + miss(w[i])]; for (let j = 0; j < txt.length; j++) { const p = w[i], q = txt[j]; next.push(Math.min(row[j] + (p === q ? 0 : p === "?" || q === "?" || alike(p, q) ? 0.5 : dig(p) || dig(q) ? 2 : 1), row[j + 1] + miss(p), next[j] + miss(q))); } row = next; } return Math.min(...row); }
+const codesFit = (ws, txt) => ws.every((w) => !(w.num || w.c.length < 5) || offIn(w.c, txt) <= 0.5 * Math.ceil(w.c.length / 3));
+// a long name with a few characters misread. The winner has to beat every other name on exactly the letters where the two differ, or there's no answer
+function almost(text) {
+  const X = scanIndex(), c = mark(text), g = grams(c), hits = new Map(); if (c.length < 8) return null;
+  for (const x of g) for (const n of X.by.get(x) || []) hits.set(n, (hits.get(n) || 0) + 1);
+  const max = Math.min(4, Math.max(1, c.length * 0.08)), top = [...hits].map(([n, h]) => ({ e: X.list[n], s: (2 * h) / (g.size + X.list[n].g) })).filter((x) => x.s >= 0.5).sort((a, b) => b.s - a.s).slice(0, 30).map((x) => ({ ...x, d: offCost(c, x.e.c, max + 2) })).sort((a, b) => a.d - b.d), w = top[0];
+  if (!w || w.d > max || (D.items[w.e.id].ty.includes("keys") && !w.e.w.every((x) => !x.num || offBy(x.c, c) === 0))) return null;
+  if (!codesFit(w.e.w, c) || !codesFit(String(text).split(/\s+/).map((x) => ({ c: mark(x), num: /\d/.test(x) })).filter((x) => x.c), w.e.c)) return null;
+  for (const r of top.slice(1)) if (r.d - w.d < Math.min(2, offCost(w.e.c, r.e.c)) - 0.01) return null;
+  return { id: w.e.id, s: 0.9 - w.d / 40, c: w.e.c, off: w.d };
 }
 const boxOf = (ws) => { const x = Math.min(...ws.map((w) => w[1])), y = Math.min(...ws.map((w) => w[2])); return { x, y, r: Math.max(...ws.map((w) => w[1] + w[3])), b: Math.max(...ws.map((w) => w[2] + w[4])) }; };
 const boxDist = (b) => Math.hypot(Math.max(b.x, 0, -b.r), Math.max(b.y, 0, -b.b));
@@ -3971,17 +3993,18 @@ function matchScan(lines, auto) {
   // one name can come back in pieces: put neighbours on the same row together again
   const next = (a) => { const p = boxOf(a), h = p.b - p.y; return runs.filter((b) => { const q = boxOf(b); return b !== a && q.x >= p.r - 2 && q.x - p.r < Math.max(16, h * 1.6) && Math.abs(q.y - p.y) < h * 0.5 && Math.abs(q.b - q.y - h) < h * 0.5; }).sort((x, y) => boxOf(x).x - boxOf(y).x)[0]; };
   for (const a of runs) { let j = a, b; for (let k = 0; k < 4 && (b = next(j.slice(-1))); k++) whole.push((j = [...j, ...b])); }
-  for (const a of runs) for (const b of runs) { const p = boxOf(a), q = boxOf(b), h = p.b - p.y; if (a !== b && q.y > p.y + h * 0.5 && q.y - p.b < h * 1.5 && Math.abs(p.x - q.x) < 14) whole.push([...a, ...b]); } // a long name on two lines
+  // a long name wraps onto a second or third line, starting at the same left edge
+  { const rows = whole.slice(0, 60), under = (a, b) => { const p = boxOf(a.slice(-(a.last || a.length))), q = boxOf(b), h = Math.max(p.b - p.y, q.b - q.y); return q.y > p.y + h * 0.6 && q.y - p.b < h * 1.6 && Math.abs(p.x - q.x) < 20; };
+    let tall = rows; for (let k = 0; k < 2 && tall.length; k++) { const more = []; for (const a of tall) for (const b of rows) if (a !== b && more.length < 80 && under(a, b)) { const j = [...a, ...b]; j.last = b.length; more.push(j); } whole.push(...more); tall = more; } }
   // a name inside a longer line only counts if there's a real gap around it. "PACA Soft Armor (Winter)" is not the plain PACA
   const alone = (ws, i, j) => { const far = (a, b) => b[1] - (a[1] + a[3]) >= Math.max(a[4], b[4]) * 0.8; return (i === 0 || far(ws[i - 1], ws[i])) && (j === ws.length || far(ws[j - 1], ws[j])); };
   for (const ws of whole) {
     const text = ws.map((w) => w[0]).join(" "), c = canon(text); if (c.length < 3) continue;
     const id = X.full.get(c); if (id) { add(id, 1, ws, c, true); continue; }
-    const nr = c.length > 15 && X.near.get(loose(c)); if (nr) { add(nr, 0.98, ws, c, true); continue; }
     let part = 0;
     for (let i = 0; i < ws.length; i++) for (let j = ws.length; j > i; j--) { const cc = canon(ws.slice(i, j).map((w) => w[0]).join("")); if (cc.length < 6 || cc.length < c.length * 0.45) break; const k = X.full.get(cc); if (k && alone(ws, i, j)) { add(k, 0.97, ws.slice(i, j), cc, false); part = 1; break; } }
     if (part || c.length < 7) continue;
-    const m = closest(text); if (m) add(m.id, m.s, ws, m.c, true);
+    const m = closest(text) || almost(text); if (m) add(m.id, m.s, ws, m.c, true);
   }
   out.sort((a, b) => b.rank - a.rank);
   if (out[0] || auto) return out[0] ? { id: out[0].id, by: "name", box: out[0].tip ? out[0].bx : null } : null;
@@ -4036,6 +4059,15 @@ function learnSpot(m, box) {
 }
 const ascii = (o) => JSON.stringify(o).replace(/[\u007f-\uffff]/g, (c) => "\\u" + c.charCodeAt(0).toString(16).padStart(4, "0"));
 const scanSay = (o) => SCN.p?.stdin.write(ascii(o) + "\n").catch(() => {});
+const MISS = { cur: null, log: null };
+async function noteMiss(id) {
+  const x = MISS.cur; if (!x || x.id === id) return; MISS.cur = null; if (!desktop?.fs || !fileReady) return;
+  try {
+    MISS.log ||= await desktop.fs.readFile(DIR + "/scan-misses.json", "utf8").then(JSON.parse).catch(() => []); if (!Array.isArray(MISS.log)) MISS.log = [];
+    const near = x.lines.map((l) => l.filter((w) => Math.abs(w[1]) < 420 && Math.abs(w[2]) < 160)).filter((l) => l.length), text = near.map((l) => l.map((w) => w[0]).join(" ")); if (text.join("").length < 8 || MISS.log.some((y) => y.text.join() === text.join())) return;
+    MISS.log = [{ at: new Date().toISOString(), v: APP.v, text, lines: near }, ...MISS.log].slice(0, 40); await desktop.fs.writeFile(DIR + "/scan-misses.json", JSON.stringify(MISS.log), "utf8");
+  } catch (e) { console.warn("scan misses", e); }
+}
 function onScan(m) {
   if (m.ev === "ready") { SCN.state = "ready"; SCN.why = ""; SCN.tries = 0; if (IDX) scanIndex(); scanSay({ cmd: "hint", at: scanHint() }); scanSay({ cmd: "auto", on: SCN.on && SCN.auto }); AT.said = ""; tellWatch(); }
   else if (m.ev === "pop") { if (D && IDX) onPop(m.lines); return; }
@@ -4044,7 +4076,7 @@ function onScan(m) {
   else if (m.ev === "err") SCN.why = m.why;
   else if (m.ev === "read" && D && IDX) {
     SCN.why = "";
-    const hit = matchScan(m.lines, m.auto), text = m.lines.map((l) => l.map((w) => w[0]).join(" "));
+    noteMiss(m.id); const hit = matchScan(m.lines, m.auto); if (hit) MISS.cur = null; else { MISS.cur = { id: m.id, lines: m.lines }; clearTimeout(MISS.t); MISS.t = setTimeout(() => noteMiss(-1), 4000); } const text = m.lines.map((l) => l.map((w) => w[0]).join(" "));
     if (hit || !m.auto || !SCN.last?.hit) SCN.last = { ms: m.ms, wait: m.auto ? m.wait : null, text, hit: hit?.id || null };
     if (hit) {
       if (SCN.ov === "granted") scanSay({ cmd: "show", id: m.id, ...scanCard(hit.id) }); else scanSay({ cmd: "found", id: m.id });
