@@ -1,9 +1,9 @@
 {
- "version": "1.9.3",
+ "version": "1.9.4",
  "date": "2026-12-27",
- "notes": "The item scanner reads guns whose caliber Windows misreads or skips, and factory builds show their own price.",
+ "notes": "The item scanner reads rounds and ammo packs too, and takes a second look when it can't place a name.",
  "files": {
-  "index.html": "52e0c3a4b34ea28d86c1c108d987724c7f37c8e48cc956e4c8860ef10b58118d",
+  "index.html": "c373038751f32c53ccd2a8f2566090338c2c6110d3294f59b326600e5e659aae",
   "maps/Customs.svg": "7c4713ff1d97fdcc92a8440b8c77ec68672e0f23577c1c4de4d7913fd402f7f0",
   "maps/Factory.svg": "c8e576ca7974e086b78151f9bff532b5a99b2fc4a130b080e5be030236bc07bd",
   "maps/GroundZero.svg": "2a7bc873fa9270ec0bef99476145066ca76d17a05c36753fa93f781f3b970c4a",

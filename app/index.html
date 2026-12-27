@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Tarkov Field Kit</title>
-<meta name="tfk-version" content="1.9.3">
+<meta name="tfk-version" content="1.9.4">
 <meta name="claude:search" content="Escape from Tarkov companion app for a Windows PC, in midnight blue with red and white accents. Interactive maps with extracts, keys, bosses and loot, a quest tracker that reads the game's logs, a raid planner, ammo chart, live item prices, keys, hideout shopping list, flea sales log, Scav and raid timers, an item scanner that shows a card beside whatever you point at, and squad sync with a buddy. Installs as a desktop app that can sit on top of the game.">
 <script type="application/json" id="claude-artifacts-manifest">{"permissions": ["full-access", "overlay", "shortcuts", "menu-bar", "notifications"]}</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -1230,18 +1230,18 @@ function Read-Game([string]$kind, [bool]$again) {
 
 # $hint: where names have been showing up, in 1080p pixels from the pointer (left, top, bottom). Reading only that strip is several times quicker
 $hint = $null
-function Read-Around([int]$x, [int]$y, [int]$id, [bool]$auto, [bool]$strip) {
+function Read-Around([int]$x, [int]$y, [int]$id, [bool]$auto, [bool]$strip, [double]$zoom = 0) {
   $s = [System.Windows.Forms.Screen]::FromPoint([System.Drawing.Point]::new($x, $y)).Bounds
   $u = $s.Height / 1080.0
   # by the edges of the screen the game moves the name to fit, so look at the whole area there
   $edge = ($s.Right - $x) -lt 660 * $u -or ($x - $s.Left) -lt 160 * $u -or ($y - $s.Top) -lt 200 * $u -or ($s.Bottom - $y) -lt 160 * $u
   $strip = $strip -and $hint -and -not $edge
-  $a = if ($strip) { $hint[0], $hint[1], $hint[2] } else { -520, -190, 150 }
+  $a = if ($strip) { $hint[0], $hint[1], $hint[2] } elseif ($zoom -and -not $edge) { -30, -110, 20 } else { -520, -190, 150 }
   $r = [System.Drawing.Rectangle]::FromLTRB([int]($x + $a[0] * $u), [int]($y + $a[1] * $u), [int]($x + 640 * $u), [int]($y + $a[2] * $u))
   $r.Intersect($s)
-  $k = [Math]::Min([Math]::Max(1.0, 2160.0 / $s.Height), $maxDim / [double][Math]::Max($r.Width, $r.Height))
+  $k = [Math]::Min([Math]::Max(1.0, 2160.0 / $s.Height) * $(if ($zoom) { $zoom } else { 1 }), $maxDim / [double][Math]::Max($r.Width, $r.Height))
   $sw = [System.Diagnostics.Stopwatch]::StartNew()
-  $ms = [TfkWin]::Grab($r, $k, [int]$strip, $auto)
+  $ms = [TfkWin]::Grab($r, $k, [int]$strip, ($auto -and -not $zoom))
   if (-not $ms) { return $false }
   $res = Read-Pic $ms
   # word boxes in 1080p-sized pixels, measured from the pointer
@@ -1280,6 +1280,7 @@ while (-not [TfkIo]::Closed) {
       elseif ($c.cmd -eq 'hint') { $hint = if ($c.at) { [int[]]@($c.at) } else { $null } }
       elseif ($c.cmd -eq 'watch') { $watch = [bool]$c.on; $ends = [bool]$c.ends; $gap = if ($c.fast) { 900 } else { 3000 }; $endAt = 0 }
       elseif ($c.cmd -eq 'scan') { if ($card.Visible) { $card.Hide(); [System.Windows.Forms.Application]::DoEvents(); [System.Threading.Thread]::Sleep(40) }; $tries = 99; $null = Read-Around $p[0] $p[1] $id $false $false }
+      elseif ($c.cmd -eq 'again' -and $c.id -eq $id -and -not $found) { $z = @(1.25, 0.8, 1.5)[[int]$c.n - 1]; $null = Read-Around $p[0] $p[1] $id $true $false $z }
       elseif ($c.cmd -eq 'found' -and $c.id -eq $id) { $found = $true }
       elseif ($c.cmd -eq 'show' -and $c.id -eq $id) {
         $found = $true; $card.Put([string]$c.title, [string[]]@($c.lines | ForEach-Object { $_.t }), [string[]]@($c.lines | ForEach-Object { $_.c }), $p[0], $p[1])
@@ -1661,7 +1662,7 @@ const st = {
   mini: false, miniKey: LS.get("miniKey", "B"), scanKey: LS.get("scanKey", "S"), miniAuto: LS.get("miniAuto", false),
 };
 st.lay.mate ??= true; st.lay.val ??= true; // buddies' quests, on unless switched off
-const APP = { v: "1.9.3", repo: 1512775409, news: ["<b>The scanner reads long names.</b> Guns, magazines and anything with a caliber in its name now get their card, also when Windows misreads the caliber or the gun is a factory build like the Mescalero, which shows its own price.", "<b>Valuable loose loot on the map.</b> Cyan dots mark spots where bitcoins, LEDX, graphics cards, keycards and the like can spawn. The raid panel lists the closest ones after each position screenshot. Pick what counts as valuable, or switch it off, under Route and layers.", "<b>Survived or died, by itself.</b> Field Kit reads the end screen after a raid and marks how it went. If it misses one, you can still click it here or in the raid history.", "<b>Your buddy on the map.</b> In a raid together, a red arrow shows where his last position screenshot was. You both need 1.9.0 and squad sync.", "<b>Trader levels from a screenshot.</b> Settings, Game, Trader levels. Buying and trade tips then go by your real levels.", "<b>Update notice.</b> Home tells you when a newer Field Kit is out.", "<b>Less to look after.</b> The packing list clears after each PMC raid, and your hotkeys and alert choices are backed up with your progress.", "<b>Fixed:</b> a kill count that isn't finished can't tick the objective, spots ticked by a position screenshot come off if you had to survive and didn't, and the map no longer opens tiny when the photo can't download."] };
+const APP = { v: "1.9.4", repo: 1512775409, news: ["<b>The scanner reads long names.</b> Guns, magazines, rounds and anything else with a caliber in its name now get their card, also when Windows misreads the caliber or the gun is a factory build like the Mescalero, which shows its own price.", "<b>Valuable loose loot on the map.</b> Cyan dots mark spots where bitcoins, LEDX, graphics cards, keycards and the like can spawn. The raid panel lists the closest ones after each position screenshot. Pick what counts as valuable, or switch it off, under Route and layers.", "<b>Survived or died, by itself.</b> Field Kit reads the end screen after a raid and marks how it went. If it misses one, you can still click it here or in the raid history.", "<b>Your buddy on the map.</b> In a raid together, a red arrow shows where his last position screenshot was. You both need 1.9.0 and squad sync.", "<b>Trader levels from a screenshot.</b> Settings, Game, Trader levels. Buying and trade tips then go by your real levels.", "<b>Update notice.</b> Home tells you when a newer Field Kit is out.", "<b>Less to look after.</b> The packing list clears after each PMC raid, and your hotkeys and alert choices are backed up with your progress.", "<b>Fixed:</b> a kill count that isn't finished can't tick the objective, spots ticked by a position screenshot come off if you had to survive and didn't, and the map no longer opens tiny when the photo can't download."] };
 let D = null; // dataset
 let desktop = null;
 let prog = loadProg();
@@ -3969,7 +3970,7 @@ function offIn(w, txt) { let row = new Array(txt.length + 1).fill(0), miss = (c)
 const codesFit = (ws, txt) => ws.every((w) => !(w.num || w.c.length < 5) || offIn(w.c, txt) <= 0.5 * Math.ceil(w.c.length / 3));
 // Windows reads "7.62x51" as "7.63<51", or leaves it out altogether, so the caliber is taken out of the name and only used to choose between two that are otherwise the same
 const CALW = /^[.,]?[\dgGoOqSlIZzBv][\dgGoOqSlIZzB.,:]{0,5}[x×X<>*][\dSOoIlgBzZ]{2}[a-z]{0,3}$/i;
-const calRead = (w) => mark(w.replace(/([.,]6)3[<>]/, "$12x").replace(/[<>*×]/g, "x"));
+const calRead = (w) => mark(w.replace(/([.,]6)3[<>]/, "$12x").replace(/3[<>]/, "x").replace(/[<>*×]/g, "x"));
 function parts(text) { let cal = ""; const w = []; for (let x of String(text).split(/\s+/)) { if (!x) continue; if (/^\(?F.E[)\]}]?$/i.test(x) && /[)\]}]$/.test(x)) x = "(FDE)"; if (CALW.test(x) && /\d/.test(x)) cal ||= calRead(x); else w.push({ c: mark(x), num: /\d/.test(x) }); } const l = w.filter((x) => x.c); return { cal, w: l, c: l.map((x) => x.c).join("") }; }
 const calOff = (a, b) => (a && b ? Math.min(3, offCost(a, b)) : 0);
 // a long name with a few characters misread. The winner has to beat every other name on exactly the letters where the two differ, or there's no answer
@@ -3983,7 +3984,7 @@ function almost(text) {
   const X = scanIndex(), t = parts(text); if (t.c.length < 8) return null;
   const hits = new Map(), g = grams(t.c); for (const x of g) for (const n of X.by.get(x) || []) hits.set(n, (hits.get(n) || 0) + 1);
   const max = Math.min(4, Math.max(1, t.c.length * 0.08)), cand = [...hits].map(([n, h]) => ({ e: X.list[n], s: (2 * h) / (g.size + X.list[n].g) })).filter((x) => x.s >= 0.42).sort((a, b) => b.s - a.s).slice(0, 40);
-  const l = []; for (const { e } of cand) { const x = (e.p ||= parts(D.items[e.id].n)), ty = D.items[e.id].ty; if (x.cal && (ty.includes("ammo") || ty.includes("ammoBox")) && (!t.cal || calOff(t.cal, x.cal) >= 2)) continue; l.push({ e, x, d: offCost(t.c, x.c, max + 2) + Math.min(1, calOff(t.cal, x.cal) * 0.25) + (t.cal && !x.cal ? 1 : 0) }); }
+  const l = []; for (const { e } of cand) { const x = (e.p ||= parts(D.items[e.id].n)), ty = D.items[e.id].ty; if (x.cal && t.cal && (ty.includes("ammo") || ty.includes("ammoBox")) && calOff(t.cal, x.cal) >= 2) continue; l.push({ e, x, d: offCost(t.c, x.c, max + 2) + Math.min(1, calOff(t.cal, x.cal) * 0.25) + (t.cal && !x.cal ? 1 : 0) }); }
   const w = choose(t, l, max); if (!w || !codesFit(w.x.w, t.c) || !codesFit(t.w, w.x.c)) return null;
   if (D.items[w.e.id].ty.includes("keys") && !w.e.w.every((x) => !x.num || offBy(x.c, canon(text)) === 0)) return null;
   return { id: w.e.id, s: 0.9 - w.d / 40, c: w.e.c };
@@ -4005,6 +4006,16 @@ function gunBuild(text) {
   const b = choose({ ...t, cal: "" }, (X.builds.get(w.e.id) || []).map((o) => ({ ...o, d: offCost(t.c, o.x.c) })), Math.min(3, Math.max(1, t.c.length * 0.06)));
   return { id: w.e.id, s: 0.85 - w.d / 40, c: w.e.c, build: b && codesFit(b.x.w, t.c) ? b.id : 1 };
 }
+const calWide = (t) => { let n = 0; for (const c of t) n += c === "." ? 3 : /m/i.test(c) ? 9.5 : 6.8; return n; };
+function roundRead(ws, text) {
+  const X = scanIndex(), t = parts(text); if (!t.c || t.c.length > 24) return null;
+  X.rounds ||= X.list.filter((e) => D.items[e.id].ty.includes("ammo") && /^\.?\d[\d.]*x\d+mm\b/.test(D.items[e.id].n)).map((e) => ({ e, x: (e.p ||= parts(D.items[e.id].n)), w: calWide(D.items[e.id].n.split(" ")[0]) }));
+  const b = boxOf(ws), spot = b.y >= -62 && b.y <= -24 && ws.every((w) => w[4] >= 10.5 || /^[-—–.]+$/.test(w[0])), hole = !t.cal && spot && b.x >= 55 && b.x <= 135; if (!t.cal && !hole) return null;
+  const l = []; for (const r of X.rounds) { if (Math.abs(r.x.c.length - t.c.length) > 3 || (hole && Math.abs(33 + r.w - b.x) > 16)) continue; const d = offCost(t.c, r.x.c, 3); if (d > 0.5 * Math.ceil(r.x.c.length / 4)) continue; l.push({ id: r.e.id, c: r.e.c, n: r.x.c, r: d, d: d + (t.cal ? offCost(t.cal, r.x.cal) : 0) }); }
+  l.sort((p, q) => p.d - q.d); return l[0] && l[0].d <= 2 && l.slice(1).every((x) => x.d - l[0].d >= (x.n === l[0].n ? 1 : l[0].r ? 1 : 0.5)) ? l[0] : null;
+}
+// the game's name box: bigger letters than the labels, up and to the right of the pointer (by the screen's edges it moves)
+const nameBox = (m) => m.lines.some((l) => l.some((w) => w[4] >= 10.5 && w[4] <= 16 && w[2] >= -62 && w[2] <= -24 && (m.edge || (w[1] >= 18 && w[1] <= 135)) && /[a-z]{2}|\d[a-z]/i.test(w[0])));
 const boxOf = (ws) => { const x = Math.min(...ws.map((w) => w[1])), y = Math.min(...ws.map((w) => w[2])); return { x, y, r: Math.max(...ws.map((w) => w[1] + w[3])), b: Math.max(...ws.map((w) => w[2] + w[4])) }; };
 const boxDist = (b) => Math.hypot(Math.max(b.x, 0, -b.r), Math.max(b.y, 0, -b.b));
 // a slot is 63 px on a 1080p screen, with the item's short label in its top-right corner: is this label on the item under the pointer?
@@ -4031,6 +4042,7 @@ function matchScan(lines, auto) {
   for (const ws of whole) {
     const text = ws.map((w) => w[0]).join(" "), c = canon(text); if (c.length < 3) continue;
     const id = X.full.get(c); if (id) { add(id, 1, ws, c, true); continue; }
+    const rd = roundRead(ws, text); if (rd) { add(rd.id, 0.95, ws, rd.c, true); continue; }
     let part = 0;
     for (let i = 0; i < ws.length; i++) for (let j = ws.length; j > i; j--) { const cc = canon(ws.slice(i, j).map((w) => w[0]).join("")); if (cc.length < 6 || cc.length < c.length * 0.45) break; const k = X.full.get(cc); if (k && alone(ws, i, j)) { add(k, 0.97, ws.slice(i, j), cc, false); part = 1; break; } }
     if (part || c.length < 7) continue;
@@ -4093,13 +4105,13 @@ function learnSpot(m, box) {
 }
 const ascii = (o) => JSON.stringify(o).replace(/[\u007f-\uffff]/g, (c) => "\\u" + c.charCodeAt(0).toString(16).padStart(4, "0"));
 const scanSay = (o) => SCN.p?.stdin.write(ascii(o) + "\n").catch(() => {});
-const MISS = { cur: null, log: null };
+const MISS = { cur: null, log: null }, AGAIN = { id: null, n: 0 };
 async function noteMiss(id) {
   const x = MISS.cur; if (!x || x.id === id) return; MISS.cur = null; if (!desktop?.fs || !fileReady) return;
   try {
     MISS.log ||= await desktop.fs.readFile(DIR + "/scan-misses.json", "utf8").then(JSON.parse).catch(() => []); if (!Array.isArray(MISS.log)) MISS.log = [];
     const near = x.lines.map((l) => l.filter((w) => Math.abs(w[1]) < 420 && Math.abs(w[2]) < 160)).filter((l) => l.length), text = near.map((l) => l.map((w) => w[0]).join(" ")); if (text.join("").length < 8 || MISS.log.some((y) => y.text.join() === text.join())) return;
-    MISS.log = [{ at: new Date().toISOString(), v: APP.v, text, lines: near }, ...MISS.log].slice(0, 40); await desktop.fs.writeFile(DIR + "/scan-misses.json", JSON.stringify(MISS.log), "utf8");
+    MISS.log = [{ at: new Date().toISOString(), v: APP.v, text, lines: near }, ...MISS.log].slice(0, 60); await desktop.fs.writeFile(DIR + "/scan-misses.json", JSON.stringify(MISS.log), "utf8");
   } catch (e) { console.warn("scan misses", e); }
 }
 function onScan(m) {
@@ -4110,7 +4122,7 @@ function onScan(m) {
   else if (m.ev === "err") SCN.why = m.why;
   else if (m.ev === "read" && D && IDX) {
     SCN.why = "";
-    noteMiss(m.id); const hit = matchScan(m.lines, m.auto); if (hit) MISS.cur = null; else { MISS.cur = { id: m.id, lines: m.lines }; clearTimeout(MISS.t); MISS.t = setTimeout(() => noteMiss(-1), 4000); } const text = m.lines.map((l) => l.map((w) => w[0]).join(" "));
+    noteMiss(m.id); const hit = matchScan(m.lines, m.auto); if (m.auto && AGAIN.id !== m.id) { AGAIN.id = m.id; AGAIN.n = 0; } if (hit) MISS.cur = null; else if (nameBox(m)) { if (m.auto && AGAIN.n < 3) scanSay({ cmd: "again", id: m.id, n: ++AGAIN.n }); MISS.cur = { id: m.id, lines: m.lines }; clearTimeout(MISS.t); MISS.t = setTimeout(() => noteMiss(-1), 4000); } const text = m.lines.map((l) => l.map((w) => w[0]).join(" "));
     if (hit || !m.auto || !SCN.last?.hit) SCN.last = { ms: m.ms, wait: m.auto ? m.wait : null, text, hit: hit?.id || null };
     if (hit) {
       if (SCN.ov === "granted") scanSay({ cmd: "show", id: m.id, ...scanCard(hit.id, hit.build) }); else scanSay({ cmd: "found", id: m.id });
