@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Tarkov Field Kit</title>
-<meta name="tfk-version" content="1.9.1">
+<meta name="tfk-version" content="1.9.2">
 <meta name="claude:search" content="Escape from Tarkov companion app for a Windows PC, in midnight blue with red and white accents. Interactive maps with extracts, keys, bosses and loot, a quest tracker that reads the game's logs, a raid planner, ammo chart, live item prices, keys, hideout shopping list, flea sales log, Scav and raid timers, an item scanner that shows a card beside whatever you point at, and squad sync with a buddy. Installs as a desktop app that can sit on top of the game.">
 <script type="application/json" id="claude-artifacts-manifest">{"permissions": ["full-access", "overlay", "shortcuts", "menu-bar", "notifications"]}</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -1661,7 +1661,7 @@ const st = {
   mini: false, miniKey: LS.get("miniKey", "B"), scanKey: LS.get("scanKey", "S"), miniAuto: LS.get("miniAuto", false),
 };
 st.lay.mate ??= true; st.lay.val ??= true; // buddies' quests, on unless switched off
-const APP = { v: "1.9.1", repo: 1512775409, news: ["<b>The scanner reads long names.</b> Guns, magazines and anything with a lot of numbers in its name now get their card, even when a few characters are misread.", "<b>Valuable loose loot on the map.</b> Cyan dots mark spots where bitcoins, LEDX, graphics cards, keycards and the like can spawn. The raid panel lists the closest ones after each position screenshot. Pick what counts as valuable, or switch it off, under Route and layers.", "<b>Survived or died, by itself.</b> Field Kit reads the end screen after a raid and marks how it went. If it misses one, you can still click it here or in the raid history.", "<b>Your buddy on the map.</b> In a raid together, a red arrow shows where his last position screenshot was. You both need 1.9.0 and squad sync.", "<b>Trader levels from a screenshot.</b> Settings, Game, Trader levels. Buying and trade tips then go by your real levels.", "<b>Update notice.</b> Home tells you when a newer Field Kit is out.", "<b>Less to look after.</b> The packing list clears after each PMC raid, and your hotkeys and alert choices are backed up with your progress.", "<b>Fixed:</b> a kill count that isn't finished can't tick the objective, spots ticked by a position screenshot come off if you had to survive and didn't, and the map no longer opens tiny when the photo can't download."] };
+const APP = { v: "1.9.2", repo: 1512775409, news: ["<b>The scanner reads long names.</b> Guns, magazines and anything with a caliber in its name now get their card, also when Windows misreads the caliber or the gun is a factory build like the Mescalero, which shows its own price.", "<b>Valuable loose loot on the map.</b> Cyan dots mark spots where bitcoins, LEDX, graphics cards, keycards and the like can spawn. The raid panel lists the closest ones after each position screenshot. Pick what counts as valuable, or switch it off, under Route and layers.", "<b>Survived or died, by itself.</b> Field Kit reads the end screen after a raid and marks how it went. If it misses one, you can still click it here or in the raid history.", "<b>Your buddy on the map.</b> In a raid together, a red arrow shows where his last position screenshot was. You both need 1.9.0 and squad sync.", "<b>Trader levels from a screenshot.</b> Settings, Game, Trader levels. Buying and trade tips then go by your real levels.", "<b>Update notice.</b> Home tells you when a newer Field Kit is out.", "<b>Less to look after.</b> The packing list clears after each PMC raid, and your hotkeys and alert choices are backed up with your progress.", "<b>Fixed:</b> a kill count that isn't finished can't tick the objective, spots ticked by a position screenshot come off if you had to survive and didn't, and the map no longer opens tiny when the photo can't download."] };
 let D = null; // dataset
 let desktop = null;
 let prog = loadProg();
@@ -3948,7 +3948,7 @@ function offBy(w, txt) {
 // every word has to be there, both ways: "body armor" alone is not the DRD, and key 115 is not key 114. Codes and numbers must be exact, long words may be a letter or two off
 const wordsFit = (ws, txt) => ws.every((w) => offBy(w.c, txt) <= (w.num || w.c.length < 4 ? 0 : w.c.length < 7 ? 1 : w.c.length < 11 ? 2 : 3));
 function scanIndex() {
-  if (IDX.scan) return IDX.scan;
+  if (IDX.scan) return IDX.scan; READ.clear();
   const full = new Map(), short = new Map(), list = [], by = new Map();
   for (const { i } of IDX.itemList) {
     const c = canon(i.n), s = canon(i.s); if (c.length < 2) continue;
@@ -3967,15 +3967,43 @@ function closest(text) {
 // short words and codes carry the difference (HP and JHP, PS12 and PS12A), so each of them has to be there, lookalikes aside
 function offIn(w, txt) { let row = new Array(txt.length + 1).fill(0), miss = (c) => (c === "?" ? 0.5 : dig(c) ? 2 : 1); for (let i = 0; i < w.length; i++) { const next = [row[0] + miss(w[i])]; for (let j = 0; j < txt.length; j++) { const p = w[i], q = txt[j]; next.push(Math.min(row[j] + (p === q ? 0 : p === "?" || q === "?" || alike(p, q) ? 0.5 : dig(p) || dig(q) ? 2 : 1), row[j + 1] + miss(p), next[j] + miss(q))); } row = next; } return Math.min(...row); }
 const codesFit = (ws, txt) => ws.every((w) => !(w.num || w.c.length < 5) || offIn(w.c, txt) <= 0.5 * Math.ceil(w.c.length / 3));
+// Windows reads "7.62x51" as "7.63<51", or leaves it out altogether, so the caliber is taken out of the name and only used to choose between two that are otherwise the same
+const CALW = /^[.,]?[\dgGoOqSlIZzBv][\dgGoOqSlIZzB.,:]{0,5}[x×X<>*][\dSOoIlgBzZ]{2}[a-z]{0,3}$/i;
+const calRead = (w) => mark(w.replace(/([.,]6)3[<>]/, "$12x").replace(/[<>*×]/g, "x"));
+function parts(text) { let cal = ""; const w = []; for (let x of String(text).split(/\s+/)) { if (!x) continue; if (/^\(?F.E[)\]}]?$/i.test(x) && /[)\]}]$/.test(x)) x = "(FDE)"; if (CALW.test(x) && /\d/.test(x)) cal ||= calRead(x); else w.push({ c: mark(x), num: /\d/.test(x) }); } const l = w.filter((x) => x.c); return { cal, w: l, c: l.map((x) => x.c).join("") }; }
+const calOff = (a, b) => (a && b ? Math.min(3, offCost(a, b)) : 0);
 // a long name with a few characters misread. The winner has to beat every other name on exactly the letters where the two differ, or there's no answer
+function choose(t, list, max) {
+  const top = list.sort((a, b) => a.d - b.d), w = top[0]; if (!w || w.d > max) return null;
+  for (const r of top.slice(1)) { const far = w.x.c && r.x.c ? offCost(w.x.c, r.x.c) : 9, same = far < 0.6; if (same ? !(t.cal && w.x.cal !== r.x.cal && calOff(t.cal, r.x.cal) - calOff(t.cal, w.x.cal) >= 1) : r.d - w.d < Math.min(2, far) - 0.01) return null; }
+  return w;
+}
+const READ = new Map(), reread = (kind, text, fn) => { const k = kind + text; if (READ.has(k)) return READ.get(k); if (READ.size > 400) READ.clear(); const r = fn(text); READ.set(k, r); return r; }; // the same labels are read over and over
 function almost(text) {
-  const X = scanIndex(), c = mark(text), g = grams(c), hits = new Map(); if (c.length < 8) return null;
-  for (const x of g) for (const n of X.by.get(x) || []) hits.set(n, (hits.get(n) || 0) + 1);
-  const max = Math.min(4, Math.max(1, c.length * 0.08)), top = [...hits].map(([n, h]) => ({ e: X.list[n], s: (2 * h) / (g.size + X.list[n].g) })).filter((x) => x.s >= 0.5).sort((a, b) => b.s - a.s).slice(0, 30).map((x) => ({ ...x, d: offCost(c, x.e.c, max + 2) })).sort((a, b) => a.d - b.d), w = top[0];
-  if (!w || w.d > max || (D.items[w.e.id].ty.includes("keys") && !w.e.w.every((x) => !x.num || offBy(x.c, c) === 0))) return null;
-  if (!codesFit(w.e.w, c) || !codesFit(String(text).split(/\s+/).map((x) => ({ c: mark(x), num: /\d/.test(x) })).filter((x) => x.c), w.e.c)) return null;
-  for (const r of top.slice(1)) if (r.d - w.d < Math.min(2, offCost(w.e.c, r.e.c)) - 0.01) return null;
-  return { id: w.e.id, s: 0.9 - w.d / 40, c: w.e.c, off: w.d };
+  const X = scanIndex(), t = parts(text); if (t.c.length < 8) return null;
+  const hits = new Map(), g = grams(t.c); for (const x of g) for (const n of X.by.get(x) || []) hits.set(n, (hits.get(n) || 0) + 1);
+  const max = Math.min(4, Math.max(1, t.c.length * 0.08)), cand = [...hits].map(([n, h]) => ({ e: X.list[n], s: (2 * h) / (g.size + X.list[n].g) })).filter((x) => x.s >= 0.42).sort((a, b) => b.s - a.s).slice(0, 40);
+  const l = []; for (const { e } of cand) { const x = (e.p ||= parts(D.items[e.id].n)), ty = D.items[e.id].ty; if (x.cal && (ty.includes("ammo") || ty.includes("ammoBox")) && (!t.cal || calOff(t.cal, x.cal) >= 2)) continue; l.push({ e, x, d: offCost(t.c, x.c, max + 2) + Math.min(1, calOff(t.cal, x.cal) * 0.25) + (t.cal && !x.cal ? 1 : 0) }); }
+  const w = choose(t, l, max); if (!w || !codesFit(w.x.w, t.c) || !codesFit(t.w, w.x.c)) return null;
+  if (D.items[w.e.id].ty.includes("keys") && !w.e.w.every((x) => !x.num || offBy(x.c, canon(text)) === 0)) return null;
+  return { id: w.e.id, s: 0.9 - w.d / 40, c: w.e.c };
+}
+// how much of a text is the gun's name, when a build's own name comes after it ("... sniper rifle Mescalero")
+function headCost(text, name) {
+  const miss = (c) => (c === "?" ? 0.5 : dig(c) ? 2 : 1); let row = [0]; for (let j = 0; j < name.length; j++) row.push(row[j] + miss(name[j])); let best = row[name.length], end = 0;
+  for (let i = 0; i < Math.min(text.length, name.length + 5); i++) { const next = [row[0] + miss(text[i])]; for (let j = 0; j < name.length; j++) { const p = text[i], q = name[j]; next.push(Math.min(row[j] + (p === q ? 0 : p === "?" || q === "?" || alike(p, q) ? 0.5 : dig(p) || dig(q) ? 2 : 1), row[j + 1] + miss(p), next[j] + miss(q))); } row = next; if (row[name.length] < best) { best = row[name.length]; end = i + 1; } }
+  return { d: best, end };
+}
+function gunBuild(text) {
+  const X = scanIndex(), t = parts(text); if (t.c.length < 14 || !/rlfle|gun|plstol|revolver|launcher|carblne/.test(t.c)) return null;
+  X.guns ||= X.list.filter((e) => D.items[e.id].ty.includes("gun")).map((e) => ({ e, x: (e.p ||= parts(D.items[e.id].n)) }));
+  let l = X.guns.filter(({ x }) => x.c.length >= 9 && x.c.length < t.c.length + 3).map((g) => { const h = headCost(t.c, g.x.c); return { ...g, end: h.end, d: h.d + Math.min(1, calOff(t.cal, g.x.cal) * 0.25) }; }).filter((x) => x.d <= Math.min(2, Math.max(1, x.x.c.length * 0.06)) + 2);
+  l = l.filter((a) => !l.some((b) => b !== a && b.x.c.length > a.x.c.length && b.x.c.startsWith(a.x.c) && b.d <= a.d + 0.5)); // "(FDE)" is its own gun
+  const w = choose(t, l, Math.min(2, Math.max(1, (l.sort((a, b) => a.d - b.d)[0]?.x.c.length || 0) * 0.06))); if (!w || !codesFit(w.x.w, t.c.slice(0, w.end + 2))) return null;
+  // factory builds are listed under the gun's name plus their own, with their own price
+  if (!X.builds) { X.builds = new Map(); const by = new Map(X.guns.map((g) => [D.items[g.e.id].n, g.e.id])), names = [...by.keys()].sort((a, b) => b.length - a.length); for (const i of Object.values(D.items)) if (i.ty.includes("preset") && !/ Default$/i.test(i.n)) { const n = names.find((n) => i.n.startsWith(n + " ")); if (n) { const id = by.get(n); X.builds.has(id) || X.builds.set(id, []); X.builds.get(id).push({ id: i.id, x: parts(i.n) }); } } }
+  const b = choose({ ...t, cal: "" }, (X.builds.get(w.e.id) || []).map((o) => ({ ...o, d: offCost(t.c, o.x.c) })), Math.min(3, Math.max(1, t.c.length * 0.06)));
+  return { id: w.e.id, s: 0.85 - w.d / 40, c: w.e.c, build: b && codesFit(b.x.w, t.c) ? b.id : 1 };
 }
 const boxOf = (ws) => { const x = Math.min(...ws.map((w) => w[1])), y = Math.min(...ws.map((w) => w[2])); return { x, y, r: Math.max(...ws.map((w) => w[1] + w[3])), b: Math.max(...ws.map((w) => w[2] + w[4])) }; };
 const boxDist = (b) => Math.hypot(Math.max(b.x, 0, -b.r), Math.max(b.y, 0, -b.b));
@@ -3983,19 +4011,21 @@ const boxDist = (b) => Math.hypot(Math.max(b.x, 0, -b.r), Math.max(b.y, 0, -b.b)
 const inSlot = (b, i) => b.r >= -4 && b.r <= i.w * 63 + 3 && b.b <= 8 && b.y >= -i.h * 63 - 6;
 // lines: [[word, x, y, w, h], …] measured from the pointer. Full names win over the short labels in the grid; nearer wins over further
 function matchScan(lines, auto) {
-  const X = scanIndex(), out = [], add = (id, s, ws, c, whole) => { const bx = boxOf(ws), d = boxDist(bx), i = D.items[id]; if (canon(i.s) === c && !inSlot(bx, i)) return; // "Bolts" is a name and a label: a neighbour's label doesn't count
-    if (d <= (c.length < 8 ? 90 : 260)) out.push({ id, s, d, bx, tip: canon(i.s) !== c, rank: s * 10 + Math.min(c.length, 30) / 8 + (whole ? 1 : 0) - d / 45 }); };
+  const X = scanIndex(), out = [], add = (id, s, ws, c, whole, build) => { const bx = boxOf(ws), d = boxDist(bx), i = D.items[id]; if (canon(i.s) === c && !inSlot(bx, i)) return; // "Bolts" is a name and a label: a neighbour's label doesn't count
+    if (d <= (c.length < 8 ? 90 : 260)) out.push({ id, s, d, bx, build, tip: canon(i.s) !== c, rank: s * 10 + Math.min(c.length, 60) / 8 + (whole ? 1 : 0) - d / 45 }); };
   const runs = [];
   for (const l of lines) { // text far apart on one line belongs to different things
     let cur = []; for (const w of l) { const p = cur[cur.length - 1]; if (p && w[1] - (p[1] + p[3]) > Math.max(16, w[4] * 1.6)) { runs.push(cur); cur = []; } cur.push(w); } if (cur.length) runs.push(cur);
   }
   const whole = runs.slice();
+  for (const l of lines) { let cur = [], holes = 0; const put = () => { if (holes) whole.push(cur); cur = []; holes = 0; }; for (const w of l) { const p = cur[cur.length - 1], gap = p ? w[1] - (p[1] + p[3]) : 0, small = Math.max(16, w[4] * 1.6); if (p && (gap > 90 || (gap > small && holes))) put(); else if (p && gap > small) holes++; cur.push(w); } put(); }
   // one name can come back in pieces: put neighbours on the same row together again
   const next = (a) => { const p = boxOf(a), h = p.b - p.y; return runs.filter((b) => { const q = boxOf(b); return b !== a && q.x >= p.r - 2 && q.x - p.r < Math.max(16, h * 1.6) && Math.abs(q.y - p.y) < h * 0.5 && Math.abs(q.b - q.y - h) < h * 0.5; }).sort((x, y) => boxOf(x).x - boxOf(y).x)[0]; };
   for (const a of runs) { let j = a, b; for (let k = 0; k < 4 && (b = next(j.slice(-1))); k++) whole.push((j = [...j, ...b])); }
   // a long name wraps onto a second or third line, starting at the same left edge
   { const rows = whole.slice(0, 60), under = (a, b) => { const p = boxOf(a.slice(-(a.last || a.length))), q = boxOf(b), h = Math.max(p.b - p.y, q.b - q.y); return q.y > p.y + h * 0.6 && q.y - p.b < h * 1.6 && Math.abs(p.x - q.x) < 20; };
     let tall = rows; for (let k = 0; k < 2 && tall.length; k++) { const more = []; for (const a of tall) for (const b of rows) if (a !== b && more.length < 80 && under(a, b)) { const j = [...a, ...b]; j.last = b.length; more.push(j); } whole.push(...more); tall = more; } }
+  for (const a of whole.slice()) if (a.length > 2 && a[0][0].length === 1) whole.push(a.slice(1));
   // a name inside a longer line only counts if there's a real gap around it. "PACA Soft Armor (Winter)" is not the plain PACA
   const alone = (ws, i, j) => { const far = (a, b) => b[1] - (a[1] + a[3]) >= Math.max(a[4], b[4]) * 0.8; return (i === 0 || far(ws[i - 1], ws[i])) && (j === ws.length || far(ws[j - 1], ws[j])); };
   for (const ws of whole) {
@@ -4004,10 +4034,11 @@ function matchScan(lines, auto) {
     let part = 0;
     for (let i = 0; i < ws.length; i++) for (let j = ws.length; j > i; j--) { const cc = canon(ws.slice(i, j).map((w) => w[0]).join("")); if (cc.length < 6 || cc.length < c.length * 0.45) break; const k = X.full.get(cc); if (k && alone(ws, i, j)) { add(k, 0.97, ws.slice(i, j), cc, false); part = 1; break; } }
     if (part || c.length < 7) continue;
-    const m = closest(text) || almost(text); if (m) add(m.id, m.s, ws, m.c, true);
+    const m = reread("a", text, (x) => closest(x) || almost(x) || gunBuild(x)); if (m) add(m.id, m.s, ws, m.c, true, m.build);
   }
   out.sort((a, b) => b.rank - a.rank);
-  if (out[0] || auto) return out[0] ? { id: out[0].id, by: "name", box: out[0].tip ? out[0].bx : null } : null;
+  { const f = out[0] && out.find((x) => x.id === out[0].id && typeof x.build === "string"); if (f) out.unshift(f); } // the line below says which build it is
+  if (out[0] || auto) return out[0] ? { id: out[0].id, by: "name", build: out[0].build, box: out[0].tip ? out[0].bx : null } : null;
   // pressed the key with no name showing: use the label in the top-right corner of the item under the pointer
   const near = runs.map((ws) => ({ id: X.short.get(canon(ws.map((w) => w[0]).join(""))), b: boxOf(ws) })).filter((x) => x.id && inSlot(x.b, D.items[x.id])).sort((p, q) => boxDist(p.b) - boxDist(q.b));
   return near[0] ? { id: near[0].id, by: "label" } : null;
@@ -4029,11 +4060,12 @@ function tradeLines(id) {
   return out;
 }
 // what to do with it, in as few words as possible
-function scanCard(id) {
-  const i = D.items[id], b = bestSell(i), slots = i.w * i.h, on = openNeeds(id), out = [], GO = "#68c26b", WARN = "#ffab40", DIM = "#b6bfd3";
+function scanCard(id, build) {
+  const i = D.items[id], full = D.items[build], b = bestSell(full || i), slots = full ? full.w * full.h : i.w * i.h, on = openNeeds(id), out = [], GO = "#68c26b", WARN = "#ffab40", DIM = "#b6bfd3";
   const flea = b && b.w === "Flea", per = b && slots > 1 ? ` · ${rub(b.p / slots)} a slot` : ""; // best place first, then the best trader if that's the flea
   out.push({ t: !b ? "Nobody buys this" : flea ? `Flea market ${rub(b.p)} after the fee${per}` : `Sell to ${b.w} ${rub(b.p)}${per}`, c: DIM });
-  if (flea && i.ts) out.push({ t: `or ${traderName(i.ts.t)} ${rub(i.ts.p)}`, c: DIM });
+  { const x = full || i; if (flea && x.ts) out.push({ t: `or ${traderName(x.ts.t)} ${rub(x.ts.p)}`, c: DIM }); }
+  if (i.ty.includes("gun") && b) out.push({ t: full ? "Price for the full factory build" : "Parts on the gun aren't counted", c: DIM });
   out.push(...ammoLines(i));
   const q = on.filter((n) => n.k === "q" && needLeft(n) > 0).sort((x, y) => isActive(y.id) - isActive(x.id) || !!x.any - !!y.any), h = on.filter((n) => n.k === "h").sort((x, y) => x.l - y.l), rows = [];
   for (const n of q) rows.push({ t: n.any ? `Can go to ${IDX.taskById[n.id].n}${n.fir ? " (found in raid)" : ""}` : `KEEP ${fmt(needLeft(n))} for ${IDX.taskById[n.id].n}${n.fir ? " (found in raid)" : ""}`, c: n.any ? DIM : GO, k: !n.any });
@@ -4045,7 +4077,7 @@ function scanCard(id) {
   const kapHas = !isDone(collector()?.id) && kapGot()[id] && !!kapRows().length; if (kapHas) out.push({ t: "You have one saved for Collector" + (keep ? "" : ". Spares can go"), c: DIM });
   if (!keep && !kapHas) out.push({ t: mateNeeds.length ? "You don't need it yourself" : h.length ? "You have enough for your hideout" : "No quest or hideout needs it", c: DIM });
   out.push(...tradeLines(id));
-  return { title: i.n, lines: out, keep };
+  return { title: (full || i).n, lines: out, keep };
 }
 // Names pop up in the same spot next to the pointer, so after a few reads the helper can look there first. Nothing to go on, or no fixed spot: it reads the whole area
 function scanHint() {
@@ -4079,7 +4111,7 @@ function onScan(m) {
     noteMiss(m.id); const hit = matchScan(m.lines, m.auto); if (hit) MISS.cur = null; else { MISS.cur = { id: m.id, lines: m.lines }; clearTimeout(MISS.t); MISS.t = setTimeout(() => noteMiss(-1), 4000); } const text = m.lines.map((l) => l.map((w) => w[0]).join(" "));
     if (hit || !m.auto || !SCN.last?.hit) SCN.last = { ms: m.ms, wait: m.auto ? m.wait : null, text, hit: hit?.id || null };
     if (hit) {
-      if (SCN.ov === "granted") scanSay({ cmd: "show", id: m.id, ...scanCard(hit.id) }); else scanSay({ cmd: "found", id: m.id });
+      if (SCN.ov === "granted") scanSay({ cmd: "show", id: m.id, ...scanCard(hit.id, hit.build) }); else scanSay({ cmd: "found", id: m.id });
       if (D.items[hit.id].ty.includes("keys") && KEYP.id !== hit.id && keyDoors(hit.id).length) pinKey(hit.id);
       if (SCN.log[0]?.id !== hit.id) { SCN.log = [{ id: hit.id, t: Date.now() }, ...SCN.log.filter((x) => x.id !== hit.id)].slice(0, 40); LS.set("scanLog", SCN.log); }
       learnSpot(m, hit.box);
