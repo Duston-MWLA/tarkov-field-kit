@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Tarkov Field Kit</title>
-<meta name="tfk-version" content="1.5.0">
+<meta name="tfk-version" content="1.5.1">
 <meta name="claude:search" content="Escape from Tarkov companion app for a Windows PC, in midnight blue with red and white accents. Interactive maps with extracts, keys, bosses and loot, a quest tracker that reads the game's logs, a raid planner, ammo chart, live item prices, keys, hideout shopping list, flea sales log, Scav and raid timers, an item scanner that shows a card beside whatever you point at, and squad sync with a buddy. Installs as a desktop app that can sit on top of the game.">
 <script type="application/json" id="claude-artifacts-manifest">{"permissions": ["full-access", "overlay", "shortcuts", "menu-bar", "notifications"]}</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -3476,25 +3476,33 @@ function bindHidPanel() {
 // The reading is done by scan.ps1, a small PowerShell helper that uses Windows' own text recognition. Matching the text to an item happens here.
 const SCN = { on: LS.get("scanOn", true), auto: LS.get("scanAuto", true), p: null, state: "off", why: "", buf: "", log: LS.get("scanLog", []), last: null, ov: "unknown", tries: 0 };
 // letters that text recognition mixes up count as the same letter
-const canon = (s) => String(s).toLowerCase().normalize("NFKD").replace(/[0]/g, "o").replace(/[1|!íì]/g, "l").replace(/i/g, "l").replace(/5/g, "s").replace(/[^a-z0-9]/g, "");
+const canon = (s) => String(s).toLowerCase().normalize("NFKD").replace(/[0]/g, "o").replace(/[1|!íì]/g, "l").replace(/i/g, "l").replace(/5/g, "s").replace(/8/g, "b").replace(/rn/g, "m").replace(/[^a-z0-9]/g, "");
 const grams = (c) => { const s = new Set(); for (let i = 0; i < c.length - 1; i++) s.add(c.slice(i, i + 2)); return s; };
+const wordsOf = (n) => String(n).split(/\s+/).map((w) => ({ c: canon(w), num: /\d/.test(w) })).filter((w) => w.c);
+// how many letters are off between a word and the best-fitting stretch of some text
+function offBy(w, txt) {
+  let row = new Array(txt.length + 1).fill(0);
+  for (let i = 1; i <= w.length; i++) { const next = [i]; for (let j = 1; j <= txt.length; j++) next[j] = Math.min(row[j - 1] + (w[i - 1] === txt[j - 1] ? 0 : 1), row[j] + 1, next[j - 1] + 1); row = next; }
+  return Math.min(...row);
+}
+// every word has to be there, both ways: "body armor" alone is not the DRD, and key 115 is not key 114. Codes and numbers must be exact, long words may be a letter or two off
+const wordsFit = (ws, txt) => ws.every((w) => offBy(w.c, txt) <= (w.num || w.c.length < 4 ? 0 : w.c.length < 7 ? 1 : w.c.length < 11 ? 2 : 3));
 function scanIndex() {
   if (IDX.scan) return IDX.scan;
   const full = new Map(), short = new Map(), list = [], by = new Map();
   for (const { i } of IDX.itemList) {
     const c = canon(i.n), s = canon(i.s); if (c.length < 2) continue;
-    if (!full.has(c)) { full.set(c, i.id); const g = grams(c), n = list.push({ id: i.id, c, g: g.size }) - 1; for (const x of g) { let a = by.get(x); if (!a) by.set(x, (a = [])); a.push(n); } }
+    if (!full.has(c)) { full.set(c, i.id); const g = grams(c), n = list.push({ id: i.id, c, g: g.size, w: wordsOf(i.n) }) - 1; for (const x of g) { let a = by.get(x); if (!a) by.set(x, (a = [])); a.push(n); } }
     if (s.length > 1) short.set(s, short.has(s) && short.get(s) !== i.id ? null : i.id); // two items with one short name: can't tell
   }
   return (IDX.scan = { full, short, list, by });
 }
-// the closest full names to some text, scored 0 to 1
-function closest(c) {
-  const X = scanIndex(), g = grams(c), hits = new Map();
+// the one full name that fits some text, scored 0 to 1. Two that fit about equally well: no answer
+function closest(text) {
+  const X = scanIndex(), c = canon(text), tw = wordsOf(text), g = grams(c), hits = new Map();
   for (const x of g) for (const n of X.by.get(x) || []) hits.set(n, (hits.get(n) || 0) + 1);
-  let a = null, b = 0;
-  for (const [n, h] of hits) { const e = X.list[n], s = (2 * h) / (g.size + e.g); if (!a || s > a.s) { b = a ? a.s : 0; a = { id: e.id, s, c: e.c }; } else if (s > b) b = s; }
-  return a && { ...a, gap: a.s - b };
+  const top = [...hits].map(([n, h]) => ({ e: X.list[n], s: (2 * h) / (g.size + X.list[n].g) })).filter((x) => x.s >= 0.7).sort((a, b) => b.s - a.s).slice(0, 8), fit = top.filter((x) => wordsFit(x.e.w, c) && wordsFit(tw, x.e.c));
+  return fit[0] && (!fit[1] || fit[0].s - fit[1].s >= 0.04) ? { id: fit[0].e.id, s: fit[0].s, c: fit[0].e.c } : null;
 }
 const boxOf = (ws) => { const x = Math.min(...ws.map((w) => w[1])), y = Math.min(...ws.map((w) => w[2])); return { x, y, r: Math.max(...ws.map((w) => w[1] + w[3])), b: Math.max(...ws.map((w) => w[2] + w[4])) }; };
 const boxDist = (b) => Math.hypot(Math.max(b.x, 0, -b.r), Math.max(b.y, 0, -b.b));
@@ -3509,14 +3517,19 @@ function matchScan(lines, auto) {
     let cur = []; for (const w of l) { const p = cur[cur.length - 1]; if (p && w[1] - (p[1] + p[3]) > Math.max(16, w[4] * 1.6)) { runs.push(cur); cur = []; } cur.push(w); } if (cur.length) runs.push(cur);
   }
   const whole = runs.slice();
+  // one name can come back in pieces: put neighbours on the same row together again
+  const next = (a) => { const p = boxOf(a), h = p.b - p.y; return runs.filter((b) => { const q = boxOf(b); return b !== a && q.x >= p.r - 2 && q.x - p.r < Math.max(16, h * 1.6) && Math.abs(q.y - p.y) < h * 0.5 && Math.abs(q.b - q.y - h) < h * 0.5; }).sort((x, y) => boxOf(x).x - boxOf(y).x)[0]; };
+  for (const a of runs) { let j = a, b; for (let k = 0; k < 4 && (b = next(j.slice(-1))); k++) whole.push((j = [...j, ...b])); }
   for (const a of runs) for (const b of runs) { const p = boxOf(a), q = boxOf(b), h = p.b - p.y; if (a !== b && q.y > p.y + h * 0.5 && q.y - p.b < h * 0.9 && Math.abs(p.x - q.x) < 14) whole.push([...a, ...b]); } // a long name on two lines
+  // a name inside a longer line only counts if there's a real gap around it. "PACA Soft Armor (Winter)" is not the plain PACA
+  const alone = (ws, i, j) => { const far = (a, b) => b[1] - (a[1] + a[3]) >= Math.max(a[4], b[4]) * 0.8; return (i === 0 || far(ws[i - 1], ws[i])) && (j === ws.length || far(ws[j - 1], ws[j])); };
   for (const ws of whole) {
-    const c = canon(ws.map((w) => w[0]).join("")); if (c.length < 3) continue;
+    const text = ws.map((w) => w[0]).join(" "), c = canon(text); if (c.length < 3) continue;
     const id = X.full.get(c); if (id) { add(id, 1, ws, c, true); continue; }
     let part = 0;
-    for (let i = 0; i < ws.length; i++) for (let j = ws.length; j > i; j--) { const cc = canon(ws.slice(i, j).map((w) => w[0]).join("")); if (cc.length < 6 || cc.length < c.length * 0.45) break; const k = X.full.get(cc); if (k) { add(k, 0.97, ws.slice(i, j), cc, false); part = 1; break; } }
+    for (let i = 0; i < ws.length; i++) for (let j = ws.length; j > i; j--) { const cc = canon(ws.slice(i, j).map((w) => w[0]).join("")); if (cc.length < 6 || cc.length < c.length * 0.45) break; const k = X.full.get(cc); if (k && alone(ws, i, j)) { add(k, 0.97, ws.slice(i, j), cc, false); part = 1; break; } }
     if (part || c.length < 7) continue;
-    const m = closest(c); if (m && m.s >= 0.78 && (m.gap >= 0.04 || m.s > 0.96)) add(m.id, m.s, ws, m.c, true);
+    const m = closest(text); if (m) add(m.id, m.s, ws, m.c, true);
   }
   out.sort((a, b) => b.rank - a.rank);
   if (out[0] || auto) return out[0] ? { id: out[0].id, by: "name", box: out[0].tip ? out[0].bx : null } : null;
