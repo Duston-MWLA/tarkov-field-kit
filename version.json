@@ -1,9 +1,9 @@
 {
- "version": "1.9.5",
+ "version": "1.9.6",
  "date": "2026-12-27",
- "notes": "Point at a gun and its card lists the best rounds for it and where to get them.",
+ "notes": "Flea prices show lowest and average, are checked every couple of minutes, and are picked up from your own flea screen.",
  "files": {
-  "index.html": "33b664f1b55fa078e3f3f919d7137a6cd5b978282ae2562ae2192c8f77f6a30b",
+  "index.html": "f60b645bba7d068de6b32e54558b8d70a4a08426407597bfe33730c0a862e625",
   "maps/Customs.svg": "7c4713ff1d97fdcc92a8440b8c77ec68672e0f23577c1c4de4d7913fd402f7f0",
   "maps/Factory.svg": "c8e576ca7974e086b78151f9bff532b5a99b2fc4a130b080e5be030236bc07bd",
   "maps/GroundZero.svg": "2a7bc873fa9270ec0bef99476145066ca76d17a05c36753fa93f781f3b970c4a",

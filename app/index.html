@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Tarkov Field Kit</title>
-<meta name="tfk-version" content="1.9.5">
+<meta name="tfk-version" content="1.9.6">
 <meta name="claude:search" content="Escape from Tarkov companion app for a Windows PC, in midnight blue with red and white accents. Interactive maps with extracts, keys, bosses and loot, a quest tracker that reads the game's logs, a raid planner, ammo chart, live item prices, keys, hideout shopping list, flea sales log, Scav and raid timers, an item scanner that shows a card beside whatever you point at, and squad sync with a buddy. Installs as a desktop app that can sit on top of the game.">
 <script type="application/json" id="claude-artifacts-manifest">{"permissions": ["full-access", "overlay", "shortcuts", "menu-bar", "notifications"]}</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -1256,6 +1256,22 @@ function Read-Around([int]$x, [int]$y, [int]$id, [bool]$auto, [bool]$strip, [dou
   return $true
 }
 
+# the whole game window once, for the flea market's offers. Same word boxes as above, measured from the window's corner
+function Read-Flea {
+  $g = [TfkWin]::Game(); if ($g.Height -lt 300) { return }
+  $u = $g.Height / 1080.0
+  $r = [System.Drawing.Rectangle]::new($g.X, $g.Y, $g.Width, $g.Height)
+  $k = [Math]::Min(1.4, $maxDim / [double][Math]::Max($r.Width, $r.Height))
+  $ms = [TfkWin]::Grab($r, $k, 2, $false)
+  if (-not $ms) { return }
+  $res = Read-Pic $ms
+  $ls = foreach ($l in $res.Lines) {
+    $ws = foreach ($w in $l.Words) { $b = $w.BoundingRect; [string]::Format($inv, '[{0},{1:0},{2:0},{3:0},{4:0}]', [TfkIo]::Q($w.Text), $b.X / $k / $u, $b.Y / $k / $u, $b.Width / $k / $u, $b.Height / $k / $u) }
+    '[' + (@($ws) -join ',') + ']'
+  }
+  [TfkIo]::Say('{"ev":"flea","lines":[' + (@($ls) -join ',') + ']}')
+}
+
 $card = New-Object TfkCard
 $auto = $false; $id = 0; $tries = 0; $found = $false; $ax = -9999; $ay = -9999; $hideAt = [DateTime]::MaxValue
 $rest = [System.Diagnostics.Stopwatch]::StartNew(); $looks = 0; $next = 90
@@ -1280,6 +1296,7 @@ while (-not [TfkIo]::Closed) {
       elseif ($c.cmd -eq 'hint') { $hint = if ($c.at) { [int[]]@($c.at) } else { $null } }
       elseif ($c.cmd -eq 'watch') { $watch = [bool]$c.on; $ends = [bool]$c.ends; $gap = if ($c.fast) { 900 } else { 3000 }; $endAt = 0 }
       elseif ($c.cmd -eq 'scan') { if ($card.Visible) { $card.Hide(); [System.Windows.Forms.Application]::DoEvents(); [System.Threading.Thread]::Sleep(40) }; $tries = 99; $null = Read-Around $p[0] $p[1] $id $false $false }
+      elseif ($c.cmd -eq 'flea') { if ([TfkWin]::GameInFront()) { Read-Flea } }
       elseif ($c.cmd -eq 'again' -and $c.id -eq $id -and -not $found) { $z = @(1.25, 0.8, 1.5)[[int]$c.n - 1]; $null = Read-Around $p[0] $p[1] $id $true $false $z }
       elseif ($c.cmd -eq 'found' -and $c.id -eq $id) { $found = $true }
       elseif ($c.cmd -eq 'show' -and $c.id -eq $id) {
@@ -1431,7 +1448,7 @@ function tcSlim(raw) {
     const rec = {
       id: it.id, n: T(itemsTr, it.name), s: T(itemsTr, it.shortName), nn: it.normalizedName,
       w: it.width || 1, h: it.height || 1, ty: it.types || [],
-      low: it.lastLowPrice || null, avg: it.avg24hPrice || null, base: it.basePrice || 0,
+      low: it.lastLowPrice || null, avg: it.avg24hPrice || null, up: Date.parse(it.updated) || 0, base: it.basePrice || 0,
       ts: sell[0] || null, buy, wiki: it.wikiLink || null,
       cat: (it.categories || []).map((c) => itemsD.itemCategories[c]?.normalizedName).filter(Boolean).slice(0, 2),
     };
@@ -1662,7 +1679,7 @@ const st = {
   mini: false, miniKey: LS.get("miniKey", "B"), scanKey: LS.get("scanKey", "S"), miniAuto: LS.get("miniAuto", false),
 };
 st.lay.mate ??= true; st.lay.val ??= true; // buddies' quests, on unless switched off
-const APP = { v: "1.9.5", repo: 1512775409, news: ["<b>Best rounds on a gun's card.</b> Point at a gun and the card lists the three rounds that go through the most armor, with where to get each one. If you can't buy any of those, it adds the best one you can.", "<b>The scanner reads long names.</b> Guns, magazines, rounds and anything else with a caliber in its name now get their card, also when Windows misreads the caliber or the gun is a factory build like the Mescalero, which shows its own price.", "<b>Valuable loose loot on the map.</b> Cyan dots mark spots where bitcoins, LEDX, graphics cards, keycards and the like can spawn. The raid panel lists the closest ones after each position screenshot. Pick what counts as valuable, or switch it off, under Route and layers.", "<b>Survived or died, by itself.</b> Field Kit reads the end screen after a raid and marks how it went. If it misses one, you can still click it here or in the raid history.", "<b>Your buddy on the map.</b> In a raid together, a red arrow shows where his last position screenshot was. You both need 1.9.0 and squad sync.", "<b>Trader levels from a screenshot.</b> Settings, Game, Trader levels. Buying and trade tips then go by your real levels.", "<b>Update notice.</b> Home tells you when a newer Field Kit is out.", "<b>Less to look after.</b> The packing list clears after each PMC raid, and your hotkeys and alert choices are backed up with your progress.", "<b>Fixed:</b> a kill count that isn't finished can't tick the objective, spots ticked by a position screenshot come off if you had to survive and didn't, and the map no longer opens tiny when the photo can't download."] };
+const APP = { v: "1.9.6", repo: 1512775409, news: ["<b>Flea prices you can trust more.</b> The card now shows the price you'll see on the flea, lowest and average, how old it is, and what you'd keep after the fee. Field Kit checks for new prices every couple of minutes, not every 3 hours. Open an item's flea page and Field Kit picks up the real price from your screen for the next few hours.", "<b>Best rounds on a gun's card.</b> Point at a gun and the card lists the three rounds that go through the most armor, with where to get each one. If you can't buy any of those, it adds the best one you can.", "<b>The scanner reads long names.</b> Guns, magazines, rounds and anything else with a caliber in its name now get their card, also when Windows misreads the caliber or the gun is a factory build like the Mescalero, which shows its own price.", "<b>Valuable loose loot on the map.</b> Cyan dots mark spots where bitcoins, LEDX, graphics cards, keycards and the like can spawn. The raid panel lists the closest ones after each position screenshot. Pick what counts as valuable, or switch it off, under Route and layers.", "<b>Survived or died, by itself.</b> Field Kit reads the end screen after a raid and marks how it went. If it misses one, you can still click it here or in the raid history.", "<b>Your buddy on the map.</b> In a raid together, a red arrow shows where his last position screenshot was. You both need 1.9.0 and squad sync.", "<b>Trader levels from a screenshot.</b> Settings, Game, Trader levels. Buying and trade tips then go by your real levels.", "<b>Update notice.</b> Home tells you when a newer Field Kit is out.", "<b>Less to look after.</b> The packing list clears after each PMC raid, and your hotkeys and alert choices are backed up with your progress.", "<b>Fixed:</b> a kill count that isn't finished can't tick the objective, spots ticked by a position screenshot come off if you had to survive and didn't, and the map no longer opens tiny when the photo can't download."] };
 let D = null; // dataset
 let desktop = null;
 let prog = loadProg();
@@ -1818,7 +1835,7 @@ async function refreshData({ quiet } = {}) {
 function setStatus(t) {
   if (t) { $("#status").textContent = t; return; }
   if (!D) { $("#status").textContent = ""; return; }
-  const mins = Math.round((Date.now() - D.at) / 60000);
+  const mins = Math.round((Date.now() - (D.pat || D.at)) / 60000);
   $("#status").textContent = (st.mode === "pve" ? "PvE · " : "PvP · ") + (mins < 2 ? "data just now" : mins < 90 ? `data ${mins} min old` : `data ${Math.round(mins / 60)} h old`);
 }
 
@@ -3269,8 +3286,13 @@ function fleaFee(base, price) {
   return Math.ceil(base * (D.flea?.ti ?? 0.05) * Math.pow(4, po) + price * (D.flea?.tr ?? 0.05) * Math.pow(4, pr)) * (intelLv() >= 3 ? 0.7 : 1);
 }
 // the most you'd actually end up with: the flea after its fee, or the best trader
+const SEEN = { all: LS.get("fleaSeen", {}), at: 0, log: null };
+// PvE prices swing by a fifth within two hours, so a price off your own flea screen beats anything looked up, for a few hours
+const seenPrice = (i) => { const x = SEEN.all[st.mode + i.id]; return x && Date.now() - x.t < 3 * 3600e3 && x.t > (i.up || 0) - 3600e3 ? x : null; };
+const fleaAsk = (i) => (i.ty.includes("noFlea") ? 0 : seenPrice(i)?.p || i.low || i.avg || 0);
+const agoT = (t) => { const m = Math.max(1, Math.round((Date.now() - t) / 60000)); return m < 60 ? `${m} min` : `${Math.round(m / 60)} h`; };
 function bestSell(i) {
-  const g = i.ty.includes("noFlea") || !fleaOpen() ? 0 : i.low || i.avg || 0, fee = g ? fleaFee(i.base, g) : 0, f = g - fee, t = i.ts ? i.ts.p : 0;
+  const g = i.ty.includes("noFlea") || !fleaOpen() ? 0 : fleaAsk(i), fee = g ? fleaFee(i.base, g) : 0, f = g - fee, t = i.ts ? i.ts.p : 0;
   return f > t ? { p: f, w: "Flea", fee } : t ? { p: t, w: traderName(i.ts.t) } : null;
 }
 function itemRow(i, right, sub) {
@@ -3604,6 +3626,22 @@ function restockHtml() {
     list.map((nn) => { const r = restockInfo(nn); const left = r && r.next ? r.next - Date.now() : null; return `<div class="li" style="cursor:default"><span></span><span class="t">${esc(traderName(nn))}</span><span class="r"><b class="rsk" data-next="${r && r.next ? r.next : ""}" style="font-variant-numeric:tabular-nums">${left != null ? (r.est ? "~" : "") + fmtLeft(left) : "—"}</b></span><span class="s">${r ? (left != null ? (r.est ? "estimated" : "next restock") : "restocked " + Math.round((Date.now() - r.last) / 60000) + " min ago · next time not known yet") : "no data"}</span></div>`; }).join("");
 }
 setInterval(() => { for (const el of $$(".rsk[data-next]")) { const n = +el.dataset.next; if (!n) continue; const left = n - Date.now(); el.textContent = (el.textContent.startsWith("~") ? "~" : "") + (left > 0 ? fmtLeft(left) : "now"); } }, 1000);
+async function refreshPrices() {
+  if (!desktop?.childProcess || !D || refreshPrices.busy || refreshing || (await permState()) !== "granted") return;
+  const mode = st.mode, last = D.pat || D.at; if (Date.now() - last < 2 * 60e3) return; refreshPrices.busy = true;
+  try {
+    const at = Date.now(), out = await curlRun(["-fL", "--compressed", "--max-time", "120", "-w", "\n%header{last-modified}", "-z", new Date(D.plm || D.at - 10 * 60e3).toUTCString(), `https://json.tarkov.dev/${mode}/items`]); if (mode !== st.mode || !D) return;
+    const cut = out.lastIndexOf("\n"), txt = out.slice(0, cut), lm = Date.parse(out.slice(cut + 1)); // when tarkov.dev last changed the file, so the same one isn't fetched twice
+    if (txt.trim()) {
+      const j = JSON.parse(txt), all = j.data?.items || j.items || j.data; let n = 0;
+      for (const it of Object.values(all)) { const i = D.items[it.id]; if (!i) continue; n++; i.low = it.lastLowPrice || null; i.avg = it.avg24hPrice || null; i.up = Date.parse(it.updated) || 0; let ts = null; for (const o of it.sellToTrader || []) if (!ts || o.priceRUB > ts.p) ts = { t: D.traders[o.trader]?.nn || o.trader, p: o.priceRUB }; i.ts = ts; }
+      if (n < 1000) return; D.plm = lm || at; IDX.val = null; idb.set("data." + mode, D);
+      if (M.map && M.vals) { buildValLayer(); if (groupOn("val")) M.groups.val.addTo(M.map); floorMarkers(); }
+      if (st.tab !== "items") dirtyTabs.add("items"); homeChanged();
+    }
+    D.pat = at; setStatus();
+  } catch (e) { console.warn("prices", e); } finally { refreshPrices.busy = false; }
+}
 async function refreshTraders() {
   if (!desktop?.childProcess || !D || (await permState()) !== "granted") return;
   try {
@@ -4020,6 +4058,32 @@ function roundRead(ws, text) {
   l.sort((p, q) => p.d - q.d); return l[0] && l[0].d <= 2 && l.slice(1).every((x) => x.d - l[0].d >= (x.n === l[0].n ? 1 : l[0].r ? 1 : 0.5)) ? l[0] : null;
 }
 // the game's name box: bigger letters than the labels, up and to the right of the pointer (by the screen's edges it moves)
+// The flea page of one item: "Filter by item ..." on top, then a price with "per item" under it for every offer, cheapest first
+const PRICEW = (ws) => { let t = ws.map((w) => w[0]).join(" ").replace(/[ØøOo]/g, "0").replace(/[Il|]/g, "1"); const m = t.match(/^\D{0,2}(\d{1,3})((?: \d{3})*)(?: ?(\d{3})\S?)?\s?\S?$/); if (!m) return 0; return +(m[1] + m[2].replace(/ /g, "") + (m[3] || "")); };
+const perItem = (lines) => lines.flatMap((l) => l.map((w, k) => (/^per$/i.test(w[0]) && /^[il1]tem/i.test(l[k + 1]?.[0] || "") ? w : null)).filter(Boolean));
+function readFlea(lines) {
+  const X = scanIndex(), words = lines.flat(), per = perItem(lines).sort((a, b) => a[2] - b[2]); if (per.length < 2) return { why: "no offers" };
+  const prices = per.map((q) => { const row = words.filter((w) => w[4] >= 13 && Math.abs(w[2] + w[4] / 2 - (q[2] - 19)) < 9 && w[1] > q[1] - 90 && w[1] < q[1] + 75 && /[\dØøO]/.test(w[0])).sort((a, b) => a[1] - b[1]); return { y: q[2], p: row.length ? PRICEW(row) : 0 }; });
+  const known = prices.filter((x) => x.p > 0); if (known.length < 2 || !prices[0].p) return { why: "prices", prices };
+  for (let k = 1; k < known.length; k++) if (known[k].p < known[k - 1].p) return { why: "not sorted by price", prices };
+  // which item: the filter line, or a full name that's on more than one offer
+  let id = null; for (const l of lines) { const k = l.findIndex((w) => /^[il1]tem$/i.test(w[0])), t = l.map((w) => w[0]).join(" "); if (k > 0 && /filter\s+by\s+[il1]tem/i.test(t)) { const c = canon(l.slice(k + 1).map((w) => w[0]).join("")); if (c) id = X.short.get(c) || X.full.get(c) || null; } }
+  if (!id) { // each offer has the name beside its price, on one line or wrapped onto two or three
+    const n = {}, find = (t) => X.full.get(canon(t)) || reread("a", t, (x) => closest(x) || almost(x) || gunBuild(x))?.id;
+    for (const q of per) { const near = lines.map((l) => l.filter((w) => w[1] + w[3] < q[1] - 40)).filter((l) => l.length && l[0][2] > q[2] - 62 && l[0][2] < q[2] + 22), got = new Set(), cols = []; for (const l of near.sort((a, b) => a[0][2] - b[0][2])) { let cur = []; const cut = []; for (const w of l) { const p = cur[cur.length - 1]; if (p && w[1] - (p[1] + p[3]) > 24) { cut.push(cur); cur = []; } cur.push(w); } cut.push(cur); for (const c of cut) { const col = cols.find((k) => Math.abs(k[0][0][1] - c[0][1]) < 14); col ? col.push(c) : cols.push([c]); } }
+      for (const col of cols) for (let a = 0; a < col.length; a++) for (let b = col.length; b > a; b--) { const t = col.slice(a, b).flat().map((w) => w[0]).join(" "); if (t.length > 4) { const m = find(t); if (m) { got.add(m); a = b; break; } } }
+      for (const m of got) n[m] = (n[m] || 0) + 1; }
+    const top = Object.entries(n).sort((a, b) => b[1] - a[1]); if (top[0]?.[1] > 1 && (!top[1] || top[1][1] < top[0][1])) id = top[0][0]; }
+  if (!id) return { why: "which item?", prices }; const i = D.items[id], p = known[0].p, ref = i.avg || i.low || i.base; if (ref && (p < ref * 0.12 || p > ref * 9)) return { why: "price doesn't fit", id, prices };
+  return { id, p, prices };
+}
+async function onFlea(lines) {
+  const r = readFlea(lines); if (r.id && r.p) { const all = { ...SEEN.all, [st.mode + r.id]: { p: r.p, t: Date.now() } }; for (const k of Object.keys(all)) if (Date.now() - all[k].t > 864e5) delete all[k]; SEEN.all = all; LS.set("fleaSeen", all); IDX.val = null; }
+  // a few readings are kept on this PC to check this against, without other players' names
+  if (!desktop?.fs || !fileReady) return; const ok = SEEN.words ||= new Set(["filter", "by", "item", "per", "purchase", "price", "expires", "in", "offer", "offers", "browse", "back"].concat(Object.values(D.items).flatMap((i) => (i.n + " " + i.s).split(/\s+/).map(canon))));
+  SEEN.log = [{ at: new Date().toISOString(), v: APP.v, got: r.id ? D.items[r.id].n : null, p: r.p || 0, why: r.why || "", prices: (r.prices || []).map((x) => x.p), lines: lines.map((l) => l.map((w) => [/[a-z\u0400-\u04ff]/i.test(w[0]) && !/^[\dØøOoIl.,]+\S?$/.test(w[0]) && !ok.has(canon(w[0])) && !ok.has(w[0].toLowerCase()) ? "?" : w[0], ...w.slice(1)])) }, ...(SEEN.log || [])].slice(0, 8);
+  desktop.fs.writeFile(DIR + "/flea-reads.json", JSON.stringify(SEEN.log), "utf8").catch(() => {});
+}
 const nameBox = (m) => m.lines.some((l) => l.some((w) => w[4] >= 10.5 && w[4] <= 16 && w[2] >= -62 && w[2] <= -24 && (m.edge || (w[1] >= 18 && w[1] <= 135)) && /[a-z]{2}|\d[a-z]/i.test(w[0])));
 const boxOf = (ws) => { const x = Math.min(...ws.map((w) => w[1])), y = Math.min(...ws.map((w) => w[2])); return { x, y, r: Math.max(...ws.map((w) => w[1] + w[3])), b: Math.max(...ws.map((w) => w[2] + w[4])) }; };
 const boxDist = (b) => Math.hypot(Math.max(b.x, 0, -b.r), Math.max(b.y, 0, -b.b));
@@ -4070,7 +4134,7 @@ function ammoLines(i) {
 }
 // a gun: the rounds worth looking for, best penetration first, and where each one comes from
 function roundFrom(a) {
-  const b = buyableOffer(a), f = !a.ty.includes("noFlea") && fleaOpen() ? a.low || a.avg : 0, l = a.buy?.[0];
+  const b = buyableOffer(a), f = fleaOpen() ? fleaAsk(a) : 0, l = a.buy?.[0];
   if (b && (!f || b.r <= f)) return { t: `${traderName(b.t)} ${rub(b.r)}`, buy: 1 };
   if (f) return { t: `flea ${rub(f)}`, buy: 1 };
   if ((D.crafts || []).some((c) => c.rew?.id === a.id)) return { t: "craft it or find it" };
@@ -4097,7 +4161,10 @@ function tradeLines(id) {
 function scanCard(id, build) {
   const i = D.items[id], full = D.items[build], b = bestSell(full || i), slots = full ? full.w * full.h : i.w * i.h, on = openNeeds(id), out = [], GO = "#68c26b", WARN = "#ffab40", DIM = "#b6bfd3";
   const flea = b && b.w === "Flea", per = b && i.ty.includes("gun") ? (full ? ", the full build" : ", not counting its parts") : b && slots > 1 ? ` · ${rub(b.p / slots)} a slot` : ""; // best place first, then the best trader if that's the flea
-  out.push({ t: !b ? "Nobody buys this" : flea ? `Flea market ${rub(b.p)} after the fee${per}` : `Sell to ${b.w} ${rub(b.p)}${per}`, c: DIM });
+  if (flea) { // the price you'll see there first, then what's left of it
+    const x = full || i, sn = seenPrice(x), p = fleaAsk(x), far = x.avg && Math.abs(Math.log(p / x.avg)) > 0.12;
+    out.push({ t: sn ? `Flea ${rub(p)}, off your screen ${agoT(sn.t)} ago` : `Flea: ${far ? `lowest ${rub(p)}, average ${rub(x.avg)}` : `about ${rub(p)}`}${x.up ? ` · ${agoT(x.up)} old` : ""}`, c: "#f2f5fa" }, { t: `You'd keep ${rub(b.p)}${sn || !far ? "" : " at the lowest"}${per}`, c: DIM });
+  } else out.push({ t: !b ? "Nobody buys this" : `Sell to ${b.w} ${rub(b.p)}${per}`, c: DIM });
   { const x = full || i; if (flea && x.ts) out.push({ t: `or ${traderName(x.ts.t)} ${rub(x.ts.p)}`, c: DIM }); }
   out.push(...ammoLines(i), ...gunRounds(i));
   const q = on.filter((n) => n.k === "q" && needLeft(n) > 0).sort((x, y) => isActive(y.id) - isActive(x.id) || !!x.any - !!y.any), h = on.filter((n) => n.k === "h").sort((x, y) => x.l - y.l), rows = [];
@@ -4136,11 +4203,13 @@ async function noteMiss(id) {
 function onScan(m) {
   if (m.ev === "ready") { SCN.state = "ready"; SCN.why = ""; SCN.tries = 0; if (IDX) scanIndex(); scanSay({ cmd: "hint", at: scanHint() }); scanSay({ cmd: "auto", on: SCN.on && SCN.auto }); AT.said = ""; tellWatch(); }
   else if (m.ev === "pop") { if (D && IDX) onPop(m.lines); return; }
+  else if (m.ev === "flea") { if (D && IDX) onFlea(m.lines); return; }
   else if (m.ev === "end") { if (D && IDX) onRaidEnd(m.lines); return; }
   else if (m.ev === "fail") { SCN.state = "failed"; SCN.why = m.why === "nolang" ? "Windows has no text recognition installed. In Windows Settings, open Time & language, then Language & region, and add English (United States)." : m.why; }
   else if (m.ev === "err") SCN.why = m.why;
   else if (m.ev === "read" && D && IDX) {
     SCN.why = "";
+    if (perItem(m.lines).length > 1 && Date.now() - SEEN.at > 5000) { SEEN.at = Date.now(); scanSay({ cmd: "flea" }); }
     noteMiss(m.id); const hit = matchScan(m.lines, m.auto); if (m.auto && AGAIN.id !== m.id) { AGAIN.id = m.id; AGAIN.n = 0; } if (hit) MISS.cur = null; else if (nameBox(m)) { if (m.auto && AGAIN.n < 3) scanSay({ cmd: "again", id: m.id, n: ++AGAIN.n }); MISS.cur = { id: m.id, lines: m.lines }; clearTimeout(MISS.t); MISS.t = setTimeout(() => noteMiss(-1), 4000); } const text = m.lines.map((l) => l.map((w) => w[0]).join(" "));
     if (hit || !m.auto || !SCN.last?.hit) SCN.last = { ms: m.ms, wait: m.auto ? m.wait : null, text, hit: hit?.id || null };
     if (hit) {
@@ -5748,6 +5817,7 @@ async function startDesktop() {
     }, 60e3);
     startLive(); startScan(); SYNC.cfg ||= LS.get("sync", null); squadChip(); if (SYNC.cfg) syncNow();
     if (!M.verT) { M.verT = setInterval(checkNewer, 3 * 3600e3); setTimeout(checkNewer, 20000); }
+    if (!M.prT) { M.prT = setInterval(refreshPrices, 150e3); setTimeout(refreshPrices, 12000); }
     if (!M.trT) { M.trT = setInterval(refreshTraders, 10 * 60e3); setTimeout(refreshTraders, 5000); }
     renderSettings();
   } else if (!D) gate(perm === "denied" ? "denied" : perm === "prompt" ? "connect" : "unavail");
