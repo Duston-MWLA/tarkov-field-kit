@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Tarkov Field Kit</title>
-<meta name="tfk-version" content="1.9.6">
+<meta name="tfk-version" content="1.9.7">
 <meta name="claude:search" content="Escape from Tarkov companion app for a Windows PC, in midnight blue with red and white accents. Interactive maps with extracts, keys, bosses and loot, a quest tracker that reads the game's logs, a raid planner, ammo chart, live item prices, keys, hideout shopping list, flea sales log, Scav and raid timers, an item scanner that shows a card beside whatever you point at, and squad sync with a buddy. Installs as a desktop app that can sit on top of the game.">
 <script type="application/json" id="claude-artifacts-manifest">{"permissions": ["full-access", "overlay", "shortcuts", "menu-bar", "notifications"]}</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -1679,7 +1679,7 @@ const st = {
   mini: false, miniKey: LS.get("miniKey", "B"), scanKey: LS.get("scanKey", "S"), miniAuto: LS.get("miniAuto", false),
 };
 st.lay.mate ??= true; st.lay.val ??= true; // buddies' quests, on unless switched off
-const APP = { v: "1.9.6", repo: 1512775409, news: ["<b>Flea prices you can trust more.</b> The card now shows the price you'll see on the flea, lowest and average, how old it is, and what you'd keep after the fee. Field Kit checks for new prices every couple of minutes, not every 3 hours. Open an item's flea page and Field Kit picks up the real price from your screen for the next few hours.", "<b>Best rounds on a gun's card.</b> Point at a gun and the card lists the three rounds that go through the most armor, with where to get each one. If you can't buy any of those, it adds the best one you can.", "<b>The scanner reads long names.</b> Guns, magazines, rounds and anything else with a caliber in its name now get their card, also when Windows misreads the caliber or the gun is a factory build like the Mescalero, which shows its own price.", "<b>Valuable loose loot on the map.</b> Cyan dots mark spots where bitcoins, LEDX, graphics cards, keycards and the like can spawn. The raid panel lists the closest ones after each position screenshot. Pick what counts as valuable, or switch it off, under Route and layers.", "<b>Survived or died, by itself.</b> Field Kit reads the end screen after a raid and marks how it went. If it misses one, you can still click it here or in the raid history.", "<b>Your buddy on the map.</b> In a raid together, a red arrow shows where his last position screenshot was. You both need 1.9.0 and squad sync.", "<b>Trader levels from a screenshot.</b> Settings, Game, Trader levels. Buying and trade tips then go by your real levels.", "<b>Update notice.</b> Home tells you when a newer Field Kit is out.", "<b>Less to look after.</b> The packing list clears after each PMC raid, and your hotkeys and alert choices are backed up with your progress.", "<b>Fixed:</b> a kill count that isn't finished can't tick the objective, spots ticked by a position screenshot come off if you had to survive and didn't, and the map no longer opens tiny when the photo can't download."] };
+const APP = { v: "1.9.7", repo: 1512775409, news: ["<b>Lists read right.</b> In a menu like the ammo you can load, the card is for the row you're pointing at.", "<b>Flea prices you can trust more.</b> The card now shows the price you'll see on the flea, lowest and average, how old it is, and what you'd keep after the fee. Field Kit checks for new prices every couple of minutes, not every 3 hours. Open an item's flea page and Field Kit picks up the real price from your screen for the next few hours.", "<b>Best rounds on a gun's card.</b> Point at a gun and the card lists the three rounds that go through the most armor, with where to get each one. If you can't buy any of those, it adds the best one you can.", "<b>The scanner reads long names.</b> Guns, magazines, rounds and anything else with a caliber in its name now get their card, also when Windows misreads the caliber or the gun is a factory build like the Mescalero, which shows its own price.", "<b>Valuable loose loot on the map.</b> Cyan dots mark spots where bitcoins, LEDX, graphics cards, keycards and the like can spawn. The raid panel lists the closest ones after each position screenshot. Pick what counts as valuable, or switch it off, under Route and layers.", "<b>Survived or died, by itself.</b> Field Kit reads the end screen after a raid and marks how it went. If it misses one, you can still click it here or in the raid history.", "<b>Your buddy on the map.</b> In a raid together, a red arrow shows where his last position screenshot was. You both need 1.9.0 and squad sync.", "<b>Trader levels from a screenshot.</b> Settings, Game, Trader levels. Buying and trade tips then go by your real levels.", "<b>Update notice.</b> Home tells you when a newer Field Kit is out.", "<b>Less to look after.</b> The packing list clears after each PMC raid, and your hotkeys and alert choices are backed up with your progress.", "<b>Fixed:</b> a kill count that isn't finished can't tick the objective, spots ticked by a position screenshot come off if you had to survive and didn't, and the map no longer opens tiny when the photo can't download."] };
 let D = null; // dataset
 let desktop = null;
 let prog = loadProg();
@@ -4053,8 +4053,8 @@ const calWide = (t) => { let n = 0; for (const c of t) n += c === "." ? 3 : /m/i
 function roundRead(ws, text) {
   const X = scanIndex(), t = parts(text); if (!t.c || t.c.length > 24) return null;
   X.rounds ||= X.list.filter((e) => D.items[e.id].ty.includes("ammo") && /^\.?\d[\d.]*x\d+mm\b/.test(D.items[e.id].n)).map((e) => ({ e, x: (e.p ||= parts(D.items[e.id].n)), w: calWide(D.items[e.id].n.split(" ")[0]) }));
-  const b = boxOf(ws), spot = b.y >= -62 && b.y <= -24 && ws.every((w) => w[4] >= 10.5 || /^[-—–.]+$/.test(w[0])), hole = !t.cal && spot && b.x >= 55 && b.x <= 135; if (!t.cal && !hole) return null;
-  const l = []; for (const r of X.rounds) { if (Math.abs(r.x.c.length - t.c.length) > 3 || (hole && Math.abs(33 + r.w - b.x) > 16)) continue; const d = offCost(t.c, r.x.c, 3); if (d > 0.5 * Math.ceil(r.x.c.length / 4)) continue; l.push({ id: r.e.id, c: r.e.c, n: r.x.c, r: d, d: d + (t.cal ? offCost(t.cal, r.x.cal) : 0) }); }
+  const b = boxOf(ws), spot = b.y >= -62 && b.y <= -24 && ws.every((w) => w[4] >= 10.5 || /^[-—–.]+$/.test(w[0])), from = ws.left ?? 28, hole = !t.cal && (ws.left != null || spot) && b.x >= from + 27 && b.x <= from + 107; if (!t.cal && !hole) return null;
+  const l = []; for (const r of X.rounds) { if (Math.abs(r.x.c.length - t.c.length) > 3 || (hole && Math.abs(from + 5 + r.w * (ws.left != null ? 0.95 : 1) - b.x) > 16)) continue; const d = offCost(t.c, r.x.c, 3); if (d > 0.5 * Math.ceil(r.x.c.length / 4)) continue; l.push({ id: r.e.id, c: r.e.c, n: r.x.c, r: d, d: d + (t.cal ? offCost(t.cal, r.x.cal) : 0) }); }
   l.sort((p, q) => p.d - q.d); return l[0] && l[0].d <= 2 && l.slice(1).every((x) => x.d - l[0].d >= (x.n === l[0].n ? 1 : l[0].r ? 1 : 0.5)) ? l[0] : null;
 }
 // the game's name box: bigger letters than the labels, up and to the right of the pointer (by the screen's edges it moves)
@@ -4090,6 +4090,21 @@ const boxDist = (b) => Math.hypot(Math.max(b.x, 0, -b.r), Math.max(b.y, 0, -b.b)
 // a slot is 63 px on a 1080p screen, with the item's short label in its top-right corner: is this label on the item under the pointer?
 const inSlot = (b, i) => b.r >= -4 && b.r <= i.w * 63 + 3 && b.b <= 8 && b.y >= -i.h * 63 - 6;
 // lines: [[word, x, y, w, h], …] measured from the pointer. Full names win over the short labels in the grid; nearer wins over further
+// undefined: the pointer isn't on a list. null: it is, but not on a row with text
+function listRow(runs) {
+  const bx = runs.map((ws) => ({ ws, ...boxOf(ws) })).filter((q) => q.x > -340 && q.x <= 14 && q.y > -260 && q.y < 260); let best;
+  for (const a of bx) {
+    const col = bx.filter((q) => Math.abs(q.x - a.x) < 7).sort((p, q) => p.y - q.y), i = col.indexOf(a); let lo = i, hi = i; const step = (p, q) => { const g = (q.y + q.b) / 2 - (p.y + p.b) / 2; return (g >= 15 && g <= 27) || (g >= 32 && g <= 54); }; // or one row in between that wasn't read
+   
+    while (lo > 0 && step(col[lo - 1], col[lo])) lo--; while (hi < col.length - 1 && step(col[hi], col[hi + 1])) hi++;
+    const rows = col.slice(lo, hi + 1); if (rows.length < 4) continue; const mid = (q) => (q.y + q.b) / 2, wide = Math.max(...rows.map((q) => q.r)); if (mid(rows[0]) > 27 || mid(rows[rows.length - 1]) < -27 || wide < -90) continue;
+    if (!best || rows.length > best.length) best = rows;
+  }
+  if (!best) return undefined; const near = best.slice().sort((p, q) => Math.abs((p.y + p.b) / 2) - Math.abs((q.y + q.b) / 2))[0]; let ws;
+  if (Math.abs((near.y + near.b) / 2) <= 13) ws = near.ws.slice();
+  else { const left = Math.min(...best.map((q) => q.x)), r = runs.map((w) => ({ w, ...boxOf(w) })).find((q) => Math.abs((q.y + q.b) / 2) <= 10 && q.x > left + 20 && q.x < left + 115); if (!r) return null; ws = r.w.slice(); ws.left = left; } // its first word, the caliber, wasn't read
+  while (ws.length > 1 && /^[(\[{]?[\dØøOoIl.,]{1,6}[)\]}]$/.test(ws[ws.length - 1][0])) ws.pop(); return ws; // without how many you have: "(322)"
+}
 function matchScan(lines, auto) {
   const X = scanIndex(), out = [], add = (id, s, ws, c, whole, build) => { const bx = boxOf(ws), d = boxDist(bx), i = D.items[id]; if (canon(i.s) === c && !inSlot(bx, i)) return; // "Bolts" is a name and a label: a neighbour's label doesn't count
     if (d <= (c.length < 8 ? 90 : 260)) out.push({ id, s, d, bx, build, tip: canon(i.s) !== c, rank: s * 10 + Math.min(c.length, 60) / 8 + (whole ? 1 : 0) - d / 45 }); };
@@ -4097,6 +4112,8 @@ function matchScan(lines, auto) {
   for (const l of lines) { // text far apart on one line belongs to different things
     let cur = []; for (const w of l) { const p = cur[cur.length - 1]; if (p && w[1] - (p[1] + p[3]) > Math.max(16, w[4] * 1.6)) { runs.push(cur); cur = []; } cur.push(w); } if (cur.length) runs.push(cur);
   }
+  // a menu or list (like the ammo you can load): rows close together with one left edge. Only the row the pointer is on counts, never the longest name in it
+  const row = listRow(runs); if (row !== undefined) { if (!row) return null; runs.length = 0; runs.push(row); lines = [row]; }
   const whole = runs.slice();
   for (const l of lines) { let cur = [], holes = 0; const put = () => { if (holes) whole.push(cur); cur = []; holes = 0; }; for (const w of l) { const p = cur[cur.length - 1], gap = p ? w[1] - (p[1] + p[3]) : 0, small = Math.max(16, w[4] * 1.6); if (p && (gap > 90 || (gap > small && holes))) put(); else if (p && gap > small) holes++; cur.push(w); } put(); }
   // one name can come back in pieces: put neighbours on the same row together again
