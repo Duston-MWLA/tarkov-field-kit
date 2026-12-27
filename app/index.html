@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Tarkov Field Kit</title>
-<meta name="tfk-version" content="1.4.1">
-<meta name="claude:search" content="Escape from Tarkov companion app for a Windows PC, in midnight blue with red and white accents. Interactive maps with extracts, keys, bosses and loot, a quest tracker that reads the game's logs, a raid planner, ammo chart, live item prices, keys, hideout shopping list, flea sales log, and Scav and raid timers. Installs as a desktop app that can sit on top of the game.">
+<meta name="tfk-version" content="1.5.0">
+<meta name="claude:search" content="Escape from Tarkov companion app for a Windows PC, in midnight blue with red and white accents. Interactive maps with extracts, keys, bosses and loot, a quest tracker that reads the game's logs, a raid planner, ammo chart, live item prices, keys, hideout shopping list, flea sales log, Scav and raid timers, an item scanner that shows a card beside whatever you point at, and squad sync with a buddy. Installs as a desktop app that can sit on top of the game.">
 <script type="application/json" id="claude-artifacts-manifest">{"permissions": ["full-access", "overlay", "shortcuts", "menu-bar", "notifications"]}</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Saira+Semi+Condensed:wght@600;700&family=Barlow:wght@400;500;600;700&display=swap">
@@ -981,6 +981,220 @@ body.mini .toast{font-size:12.5px;padding:6px 10px;bottom:70px;width:max-content
 </style>
 </head>
 <body>
+<script type="text/plain" id="scanPs">
+# Field Kit item scanner. Looks at the pixels around the mouse pointer, reads the text with Windows' own
+# text recognition, and shows a small card. Pictures stay in memory: nothing is saved or sent anywhere.
+# It never opens, reads or changes the game's process.
+$ErrorActionPreference = 'Stop'
+try {
+Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+Add-Type -IgnoreWarnings -ReferencedAssemblies System.Windows.Forms, System.Drawing -TypeDefinition @'
+using System;
+using System.Collections.Concurrent;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Threading;
+using System.Windows.Forms;
+
+public static class TfkIo {
+  public static ConcurrentQueue<string> Lines = new ConcurrentQueue<string>();
+  public static volatile bool Closed = false;
+  static StreamWriter o;
+  public static void Start() {
+    o = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false)); o.AutoFlush = true;
+    Thread t = new Thread(delegate() {
+      try {
+        StreamReader r = new StreamReader(Console.OpenStandardInput(), new UTF8Encoding(false)); string s;
+        while ((s = r.ReadLine()) != null) Lines.Enqueue(s);
+      } catch (Exception) { }
+      Closed = true;
+    });
+    t.IsBackground = true; t.Start();
+  }
+  public static string Next() { string s; return Lines.TryDequeue(out s) ? s : null; }
+  public static void Say(string s) { o.WriteLine(s); }
+  public static string Q(string s) {
+    StringBuilder b = new StringBuilder("\"");
+    foreach (char c in s) { if (c == '"' || c == '\\') b.Append('\\').Append(c); else if (c < 32 || c > 126) b.Append("\\u").Append(((int)c).ToString("x4")); else b.Append(c); }
+    return b.Append('"').ToString();
+  }
+}
+
+public static class TfkWin {
+  [StructLayout(LayoutKind.Sequential)] struct PT { public int x, y; }
+  [StructLayout(LayoutKind.Sequential)] struct CI { public int cb; public int flags; public IntPtr h; public PT p; }
+  [DllImport("user32.dll")] static extern bool GetCursorInfo(ref CI c);
+  [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
+  [DllImport("user32.dll")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr c);
+  public static void Dpi() { try { SetThreadDpiAwarenessContext(new IntPtr(-4)); } catch (Exception) { } }
+  // x, y, and 1 when a pointer is on screen (it isn't while you're moving around in a raid)
+  public static int[] Pointer() { CI c = new CI(); c.cb = Marshal.SizeOf(typeof(CI)); GetCursorInfo(ref c); return new int[] { c.p.x, c.p.y, c.flags & 1 }; }
+  public static bool GameInFront() {
+    IntPtr h = GetForegroundWindow(); if (h == IntPtr.Zero) return false;
+    StringBuilder a = new StringBuilder(256), b = new StringBuilder(256); GetClassName(h, a, 256); GetWindowText(h, b, 256);
+    return a.ToString() == "UnityWndClass" && b.ToString().IndexOf("Tarkov", StringComparison.OrdinalIgnoreCase) >= 0;
+  }
+  // a picture of one part of the screen, enlarged, as dark text on light: easier to read than the game's grey on black
+  // with skip on, gives back nothing when that part of the screen looks the same as the last time it was read
+  static ulong[] seen = new ulong[2];
+  static ulong Sum(Bitmap b) {
+    BitmapData d = b.LockBits(new Rectangle(0, 0, b.Width, b.Height), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb); ulong h = 1469598103934665603UL;
+    try { int[] row = new int[b.Width]; for (int y = 0; y < b.Height; y += 2) { Marshal.Copy(new IntPtr(d.Scan0.ToInt64() + (long)y * d.Stride), row, 0, row.Length); for (int x = y / 2 % 2; x < row.Length; x += 2) h = unchecked((h ^ (uint)(row[x] & 0xF8F8F8)) * 1099511628211UL); } }
+    finally { b.UnlockBits(d); }
+    return h;
+  }
+  public static void Forget() { seen[0] = seen[1] = 0; }
+  public static MemoryStream Grab(Rectangle r, double k, int slot, bool skip) {
+    int w = (int)Math.Round(r.Width * k), h = (int)Math.Round(r.Height * k);
+    using (Bitmap src = new Bitmap(r.Width, r.Height, PixelFormat.Format32bppArgb))
+    using (Bitmap dst = new Bitmap(w, h, PixelFormat.Format32bppArgb)) {
+      using (Graphics g = Graphics.FromImage(src)) g.CopyFromScreen(r.Location, Point.Empty, r.Size);
+      ulong now = Sum(src); if (skip && now == seen[slot]) return null; seen[slot] = now;
+      using (Graphics g = Graphics.FromImage(dst))
+      using (ImageAttributes at = new ImageAttributes()) {
+        float a = -0.30f, b = -0.59f, c = -0.11f; // adds up to 1, so nothing can overflow
+        at.SetColorMatrix(new ColorMatrix(new float[][] {
+          new float[] { a, a, a, 0, 0 }, new float[] { b, b, b, 0, 0 }, new float[] { c, c, c, 0, 0 },
+          new float[] { 0, 0, 0, 0, 0 }, new float[] { 1, 1, 1, 1, 1 } }));
+        g.InterpolationMode = InterpolationMode.HighQualityBicubic; g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+        g.DrawImage(src, new Rectangle(0, 0, w, h), 0, 0, r.Width, r.Height, GraphicsUnit.Pixel, at);
+      }
+      MemoryStream m = new MemoryStream(); dst.Save(m, ImageFormat.Bmp); m.Position = 0; return m;
+    }
+  }
+}
+
+// the card beside the item: never takes focus, and the mouse goes straight through it
+public class TfkCard : Form {
+  string title = ""; string[] text = new string[0]; Color[] col = new Color[0]; float k = 1f;
+  public TfkCard() {
+    FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; StartPosition = FormStartPosition.Manual; TopMost = true;
+    AutoScaleMode = AutoScaleMode.None; BackColor = Color.FromArgb(13, 18, 31); DoubleBuffered = true; Opacity = 0.95; Text = "Field Kit item card";
+  }
+  protected override bool ShowWithoutActivation { get { return true; } }
+  protected override CreateParams CreateParams { get { CreateParams p = base.CreateParams; p.ExStyle |= 0x08000000 | 0x00080000 | 0x00000080 | 0x00000020 | 0x00000008; return p; } }
+  Font F(float px, bool b) { return new Font("Segoe UI", px * k, b ? FontStyle.Bold : FontStyle.Regular, GraphicsUnit.Pixel); }
+  public void Put(string t, string[] lines, string[] colors, int cx, int cy) {
+    Rectangle s = Screen.FromPoint(new Point(cx, cy)).Bounds; k = Math.Max(1f, s.Height / 1080f);
+    title = t; text = lines; col = new Color[lines.Length]; for (int i = 0; i < lines.Length; i++) col[i] = ColorTranslator.FromHtml(colors[i]);
+    int w = 0, h = (int)(12 * k);
+    using (Font a = F(15, true)) using (Font b = F(14, false)) {
+      Size q = TextRenderer.MeasureText(title, a); w = q.Width; h += q.Height;
+      foreach (string x in text) { q = TextRenderer.MeasureText(x, b); w = Math.Max(w, q.Width); h += q.Height; }
+    }
+    w = Math.Min(w + (int)(26 * k), (int)(640 * k)); h += (int)(4 * k);
+    int px = cx + (int)(18 * k), py = cy + (int)(64 * k);
+    if (px + w > s.Right) px = Math.Max(s.Left, cx - w - (int)(18 * k));
+    if (py + h > s.Bottom) py = Math.Max(s.Top, cy - h - (int)(80 * k));
+    SetBounds(px, py, w, h); if (!Visible) Show(); Invalidate(); Update();
+  }
+  protected override void OnPaint(PaintEventArgs e) {
+    using (SolidBrush r = new SolidBrush(Color.FromArgb(255, 75, 85))) e.Graphics.FillRectangle(r, 0, 0, (int)(3 * k), Height);
+    using (Pen p = new Pen(Color.FromArgb(67, 79, 112))) e.Graphics.DrawRectangle(p, 0, 0, Width - 1, Height - 1);
+    TextFormatFlags f = TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix; int x = (int)(12 * k), y = (int)(6 * k);
+    using (Font a = F(15, true)) using (Font b = F(14, false)) {
+      int h = TextRenderer.MeasureText(title, a).Height; TextRenderer.DrawText(e.Graphics, title, a, new Rectangle(x, y, Width - x - 4, h), Color.FromArgb(242, 245, 250), f); y += h;
+      for (int i = 0; i < text.Length; i++) { h = TextRenderer.MeasureText(text[i], b).Height; TextRenderer.DrawText(e.Graphics, text[i], b, new Rectangle(x, y, Width - x - 4, h), col[i], f); y += h; }
+    }
+  }
+}
+'@
+[TfkIo]::Start()
+[TfkWin]::Dpi()
+
+Add-Type -AssemblyName System.Runtime.WindowsRuntime
+$null = [Windows.Media.Ocr.OcrEngine, Windows.Foundation, ContentType = WindowsRuntime]
+$null = [Windows.Media.Ocr.OcrResult, Windows.Foundation, ContentType = WindowsRuntime]
+$null = [Windows.Graphics.Imaging.BitmapDecoder, Windows.Foundation, ContentType = WindowsRuntime]
+$null = [Windows.Graphics.Imaging.SoftwareBitmap, Windows.Foundation, ContentType = WindowsRuntime]
+$null = [Windows.Globalization.Language, Windows.Foundation, ContentType = WindowsRuntime]
+$asTask = @([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1' })[0]
+function Wait-Op($op, $type) { $t = $asTask.MakeGenericMethod($type).Invoke($null, @($op)); $null = $t.Wait(5000); $t.Result }
+
+$engine = $null
+try { $engine = [Windows.Media.Ocr.OcrEngine]::TryCreateFromLanguage([Windows.Globalization.Language]::new('en-US')) } catch { }
+if (-not $engine) { $engine = [Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages() }
+if (-not $engine) { [TfkIo]::Say('{"ev":"fail","why":"nolang"}'); exit 3 }
+$maxDim = [int][Windows.Media.Ocr.OcrEngine]::MaxImageDimension
+$inv = [System.Globalization.CultureInfo]::InvariantCulture
+
+# $hint: where names have been showing up, in 1080p pixels from the pointer (left, top, bottom). Reading only that strip is several times quicker
+$hint = $null
+function Read-Around([int]$x, [int]$y, [int]$id, [bool]$auto, [bool]$strip) {
+  $s = [System.Windows.Forms.Screen]::FromPoint([System.Drawing.Point]::new($x, $y)).Bounds
+  $u = $s.Height / 1080.0
+  # by the edges of the screen the game moves the name to fit, so look at the whole area there
+  $edge = ($s.Right - $x) -lt 660 * $u -or ($x - $s.Left) -lt 160 * $u -or ($y - $s.Top) -lt 200 * $u -or ($s.Bottom - $y) -lt 160 * $u
+  $strip = $strip -and $hint -and -not $edge
+  $a = if ($strip) { $hint[0], $hint[1], $hint[2] } else { -520, -190, 150 }
+  $r = [System.Drawing.Rectangle]::FromLTRB([int]($x + $a[0] * $u), [int]($y + $a[1] * $u), [int]($x + 640 * $u), [int]($y + $a[2] * $u))
+  $r.Intersect($s)
+  $k = [Math]::Min([Math]::Max(1.0, 2160.0 / $s.Height), $maxDim / [double][Math]::Max($r.Width, $r.Height))
+  $sw = [System.Diagnostics.Stopwatch]::StartNew()
+  $ms = [TfkWin]::Grab($r, $k, [int]$strip, $auto)
+  if (-not $ms) { return $false }
+  try {
+    $ras = [System.IO.WindowsRuntimeStreamExtensions]::AsRandomAccessStream($ms)
+    $dec = Wait-Op ([Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync($ras)) ([Windows.Graphics.Imaging.BitmapDecoder])
+    $bmp = Wait-Op ($dec.GetSoftwareBitmapAsync()) ([Windows.Graphics.Imaging.SoftwareBitmap])
+    $res = Wait-Op ($engine.RecognizeAsync($bmp)) ([Windows.Media.Ocr.OcrResult])
+    $bmp.Dispose()
+  } finally { $ms.Dispose() }
+  # word boxes in 1080p-sized pixels, measured from the pointer
+  $ls = foreach ($l in $res.Lines) {
+    $ws = foreach ($w in $l.Words) {
+      $b = $w.BoundingRect
+      [string]::Format($inv, '[{0},{1:0},{2:0},{3:0},{4:0}]', [TfkIo]::Q($w.Text), ($r.X + $b.X / $k - $x) / $u, ($r.Y + $b.Y / $k - $y) / $u, $b.Width / $k / $u, $b.Height / $k / $u)
+    }
+    '[' + (@($ws) -join ',') + ']'
+  }
+  [TfkIo]::Say('{"ev":"read","id":' + $id + ',"auto":' + $auto.ToString().ToLower() + ',"edge":' + $edge.ToString().ToLower() + ',"strip":' + $strip.ToString().ToLower() + ',"wait":' + $rest.ElapsedMilliseconds + ',"ms":' + $sw.ElapsedMilliseconds + ',"lines":[' + (@($ls) -join ',') + ']}')
+  return $true
+}
+
+$card = New-Object TfkCard
+$auto = $false; $id = 0; $tries = 0; $found = $false; $ax = -9999; $ay = -9999; $hideAt = [DateTime]::MaxValue
+$rest = [System.Diagnostics.Stopwatch]::StartNew(); $looks = 0; $next = 90
+[TfkIo]::Say('{"ev":"ready","lang":' + [TfkIo]::Q($engine.RecognizerLanguage.LanguageTag) + '}')
+} catch {
+  $m = $_.Exception.Message; try { [TfkIo]::Say('{"ev":"fail","why":' + [TfkIo]::Q($m) + '}') } catch { [Console]::Error.WriteLine($m) }
+  exit 2
+}
+
+while (-not [TfkIo]::Closed) {
+  try {
+    [System.Windows.Forms.Application]::DoEvents()
+    $p = [TfkWin]::Pointer()
+    $far = [Math]::Max([Math]::Abs($p[0] - $ax), [Math]::Abs($p[1] - $ay))
+    if ($far -gt 14) { $ax = $p[0]; $ay = $p[1]; $id++; $tries = 0; $looks = 0; $next = 90; $found = $false; [TfkWin]::Forget(); $rest.Restart(); if ($card.Visible) { $card.Hide() } }
+    if ($card.Visible -and [DateTime]::UtcNow -gt $hideAt) { $card.Hide() }
+    while ($null -ne ($line = [TfkIo]::Next())) {
+      $c = $line | ConvertFrom-Json
+      if ($c.cmd -eq 'quit') { $card.Dispose(); exit 0 }
+      elseif ($c.cmd -eq 'auto') { $auto = [bool]$c.on; $tries = 0; $looks = 0; $next = 90; [TfkWin]::Forget() }
+      elseif ($c.cmd -eq 'hint') { $hint = if ($c.at) { [int[]]@($c.at) } else { $null } }
+      elseif ($c.cmd -eq 'scan') { if ($card.Visible) { $card.Hide(); [System.Windows.Forms.Application]::DoEvents(); [System.Threading.Thread]::Sleep(40) }; $tries = 99; $null = Read-Around $p[0] $p[1] $id $false $false }
+      elseif ($c.cmd -eq 'found' -and $c.id -eq $id) { $found = $true }
+      elseif ($c.cmd -eq 'show' -and $c.id -eq $id) {
+        $found = $true; $card.Put([string]$c.title, [string[]]@($c.lines | ForEach-Object { $_.t }), [string[]]@($c.lines | ForEach-Object { $_.c }), $p[0], $p[1])
+        $hideAt = [DateTime]::UtcNow.AddSeconds(12)
+      }
+    }
+    # look soon after the mouse stops, then keep looking until the name has shown up. A look that sees no change costs next to nothing
+    if ($auto -and -not $found -and $tries -lt 8 -and $rest.ElapsedMilliseconds -ge $next -and $rest.ElapsedMilliseconds -lt 3000 -and $p[2] -eq 1 -and [TfkWin]::GameInFront()) {
+      $looks++; if (Read-Around $p[0] $p[1] $id $true ($looks % 3 -ne 0)) { $tries++ }
+      $next = $rest.ElapsedMilliseconds + 60 + 40 * $tries
+    }
+  } catch { [TfkIo]::Say('{"ev":"err","why":' + [TfkIo]::Q($_.Exception.Message) + '}') }
+  [System.Threading.Thread]::Sleep(15)
+}
+</script>
 <div class="app">
   <div id="minibar"><span>Drag to move</span><button data-mm="out" title="Zoom out">−</button><button data-mm="in" title="Zoom in">+</button><button data-mm="size" title="Change size">Size</button><button data-mm="lock" title="Lock it: the mouse goes through to the game">Lock</button><button data-mm="full" title="Back to the full Field Kit">Full</button></div>
   <div id="mini"></div>
@@ -1318,7 +1532,7 @@ const st = {
   pinned: LS.get("pinned", false), alpha: LS.get("alpha", 0.9), tab: LS.get("tab", "home"), map: LS.get("map", "customs"),
   lay: LS.get("lay", { pmc: true, scav: false, shared: true, transit: true, boss: true, hazard: true, keys: false, spawnP: false, spawnS: false, stw: false, swi: true, btr: true, quest: true, labels: true }),
   loot: LS.get("loot", null), questOnly: LS.get("questOnly", false), floor: null, focusQuest: null, ghost: false,
-  mini: false, miniKey: LS.get("miniKey", "B"), miniAuto: LS.get("miniAuto", false),
+  mini: false, miniKey: LS.get("miniKey", "B"), scanKey: LS.get("scanKey", "S"), miniAuto: LS.get("miniAuto", false),
 };
 let D = null; // dataset
 let desktop = null;
@@ -1350,8 +1564,8 @@ document.addEventListener("change", (e) => { const b = e.target.closest?.("[data
 const keysOwned = () => LS.get("keys." + st.mode, {});
 const hideBuilt = () => LS.get("hide." + st.mode, {});
 // Everything worth keeping besides quests: also written to the progress file, so a reinstall doesn't lose it
-const EXTRA = ["keys.regular", "keys.pve", "hide.regular", "hide.pve", "have.regular", "have.pve", "sales.regular", "sales.pve", "raids.regular", "raids.pve", "ins.regular", "ins.pve", "fenceRep", "ll.regular", "ll.pve", "level", "faction", "mode", "ccSlots", "ccAmulet", "look", "logo"];
-const DIR = "~/TarkovFieldKit";
+const EXTRA = ["keys.regular", "keys.pve", "hide.regular", "hide.pve", "have.regular", "have.pve", "sales.regular", "sales.pve", "raids.regular", "raids.pve", "ins.regular", "ins.pve", "fenceRep", "ll.regular", "ll.pve", "level", "faction", "mode", "ccSlots", "ccAmulet", "look", "logo", "sync", "myName"];
+const DATA_DIR = "TarkovFieldKit", DIR = "~/" + DATA_DIR;
 let progSaveT, fileReady = false;
 function backupObj() { const x = {}; for (const k of EXTRA) { const v = LS.get(k, null); if (v != null) x[k] = v; } return { v: 2, regular: LS.get("prog.regular", null), pve: LS.get("prog.pve", null), extra: x, xt: LS.get("xt", 0) }; }
 function saveFile() {
@@ -1369,7 +1583,7 @@ function saveFile() {
     } catch (e) { console.warn("progress save", e); }
   }, 600);
 }
-function saveProg() { prog.t = Date.now(); LS.set("prog." + st.mode, prog); saveFile(); }
+function saveProg() { prog.t = Date.now(); LS.set("prog." + st.mode, prog); saveFile(); syncSoon(); }
 function setExtra(k, v) { LS.set(k, v); LS.set("xt", Date.now()); saveFile(); }
 function applyExtra(x) { for (const k of EXTRA) if (x && x[k] != null) LS.set(k, x[k]); st.level = LS.get("level", st.level); st.faction = LS.get("faction", st.faction); applyLook(); applyLogo().then(setIcons); }
 async function loadProgFile() {
@@ -1380,7 +1594,7 @@ async function loadProgFile() {
       const f = all[m], l = LS.get("prog." + m, null);
       if (f && f.done && (!l || (f.t || 0) > (l.t || 0))) LS.set("prog." + m, f);
     }
-    if (all.extra && (all.xt || 0) > LS.get("xt", 0) && !EXTRA.some((k) => /^(keys|hide)/.test(k) && Object.keys(LS.get(k, {})).length)) { applyExtra(all.extra); LS.set("xt", all.xt); }
+    if (all.extra && (all.xt || 0) > LS.get("xt", 0) && !EXTRA.some((k) => /^(keys|hide)/.test(k) && Object.keys(LS.get(k, {})).length)) { applyExtra(all.extra); LS.set("xt", all.xt); st.mode = LS.get("mode", st.mode); }
     prog = loadProg(); fileReady = true;
     if (!all.extra) { LS.set("xt", Date.now()); saveFile(); }
   } catch (e) { if (/ENOENT|no such file/i.test(String(e.code || "") + e.message)) fileReady = true; else { console.warn("progress read", e); toast("Couldn't read your saved progress file, so it won't be overwritten. Restart Field Kit to try again.", 8000); } }
@@ -1419,7 +1633,7 @@ async function curlText(url) {
     const home = await desktop.os.homedir().catch(() => null);
     if (!home) throw e;
     const sep = plat === "win32" ? "\\" : "/";
-    const dir = home + sep + "TarkovFieldKit" + sep + "dl";
+    const dir = home + sep + DATA_DIR + sep + "dl";
     await desktop.fs.mkdir(dir, { recursive: true });
     const file = dir + sep + url.split("/").slice(-2).join("_") + ".json";
     const r = await desktop.childProcess.exec(`${bin} -sSfL --compressed --max-time 240 -o "${file}" "${url}"`, { timeout: 260000 });
@@ -1513,7 +1727,7 @@ function gate(kind, msg) {
   $("#gInstall")?.addEventListener("click", () => desktop.install.request().then((r) => r === "installed" && toast("Installing… open it from your Start menu")).catch((e) => toast(e.message)));
 }
 async function connect() {
-  try { await desktop.permissions.request(["full-access", "shortcuts", "menu-bar"]); } catch (e) { toast(e.message, 5000); }
+  try { await desktop.permissions.request(["full-access", "shortcuts", "menu-bar", "overlay"]); } catch (e) { toast(e.message, 5000); }
   startDesktop();
 }
 
@@ -2132,9 +2346,9 @@ function focusSpot(s) {
 }
 
 
-// ============================== cached map tiles (downloaded with curl, kept in ~/TarkovFieldKit/tiles) ==============================
+// ============================== cached map tiles (downloaded with curl, kept in the data folder) ==============================
 const TILES = { mem: new Map(), queue: [], timer: null, home: null };
-async function tileFile(url) { TILES.home ||= await desktop.os.homedir(); return winJoin(TILES.home, "TarkovFieldKit", "tiles", ...url.replace(/^https?:\/\//, "").split("/")); }
+async function tileFile(url) { TILES.home ||= await desktop.os.homedir(); return winJoin(TILES.home, DATA_DIR, "tiles", ...url.replace(/^https?:\/\//, "").split("/")); }
 function loadTile(url, again) {
   if (!again && TILES.mem.has(url)) return TILES.mem.get(url);
   const p = (async () => {
@@ -2501,12 +2715,123 @@ function renderHome() {
   on("[data-hq]", (b) => { Q.view = b.dataset.hq; LS.set("qview", Q.view); dirtyTabs.add("quests"); showTab("quests"); });
   on("#hSync", () => { showTab("quests"); syncLogs({ full: true }); });
   on("[data-who]", (b) => { HOME.who = b.dataset.who; LS.set("homeWho", HOME.who); renderHome(); });
-  on("[data-hsq]", () => { showTab("plan"); setTimeout(() => { $("#sqIn")?.scrollIntoView({ block: "center" }); $("#sqIn")?.focus({ preventScroll: true }); }, 60); });
+  on("[data-hsq]", () => { showTab("plan"); setTimeout(() => { $("#syJoin")?.scrollIntoView({ block: "center" }); $("#syJoin")?.focus({ preventScroll: true }); }, 60); });
   bindRaids(); tickScav(); tickRaidClock();
 }
 
-// ---------- squad: swap quest codes with a buddy, no account or server needed ----------
-const squad = () => LS.get("squad", []).filter((b) => b && Array.isArray(b.a));
+// ============================== SQUAD SYNC (you and your buddies share one small online database, reached with curl) ==============================
+// The squad code holds the database's address and a secret. Only a scrambled form of the secret is ever sent, and what's stored is encrypted with it,
+// so the database, and anyone who finds it, sees nothing readable. Each player writes only their own entry.
+const SYNC = { cfg: LS.get("sync", null), at: 0, sent: "", sentAt: 0, busy: false, err: "", fails: 0, t: null, form: null };
+const DBHOST = /^[a-z0-9][a-z0-9-]*(\.[a-z0-9-]+)?\.(firebaseio\.com|firebasedatabase\.app)$/, hexOfBytes = (u) => [...u].map((b) => b.toString(16).padStart(2, "0")).join("");
+const b64 = (u) => { let s = ""; for (const b of u) s += String.fromCharCode(b); return btoa(s); }, unb64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+const cleanHost = (v) => { const h = String(v).trim().toLowerCase().replace(/^https?:\/\//, "").replace(/[/?#].*$/, ""); return DBHOST.test(h) ? h : null; };
+const syncCode = () => "TFKS1." + btoa(JSON.stringify({ u: SYNC.cfg.u, k: SYNC.cfg.k }));
+function readSyncCode(txt) {
+  const m = String(txt).match(/TFKS1\.([A-Za-z0-9+/=]+)/); if (!m) return null;
+  try { const j = JSON.parse(atob(m[1])), u = cleanHost(j.u); return u && /^[A-Za-z0-9+/]{43}=$/.test(j.k) ? { u, k: j.k } : null; } catch { return null; }
+}
+async function syncKeys() {
+  const c = SYNC.cfg; if (SYNC.keys?.k === c.k) return SYNC.keys;
+  const h = async (tag) => new Uint8Array(await crypto.subtle.digest("SHA-256", new Uint8Array([...new TextEncoder().encode(tag), ...unb64(c.k)])));
+  return (SYNC.keys = { k: c.k, room: hexOfBytes(await h("tfk-room:")), key: await crypto.subtle.importKey("raw", await h("tfk-key:"), "AES-GCM", false, ["encrypt", "decrypt"]) });
+}
+async function seal(o) { const { key } = await syncKeys(), iv = crypto.getRandomValues(new Uint8Array(12)); return b64(iv) + "." + b64(new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, new TextEncoder().encode(JSON.stringify(o))))); }
+async function unseal(s) { const { key } = await syncKeys(), [a, b] = String(s).split("."); return JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: unb64(a) }, key, unb64(b)))); }
+async function curlRun(args) {
+  const bin = (await desktop.os.platform()) === "win32" ? "curl.exe" : "curl";
+  return new Promise((res, rej) => {
+    const out = []; let err = "", over = false; const p = desktop.childProcess.spawn(bin, ["-sS", "--max-time", "25", "--proto", "=https", ...args]);
+    p.stdout.on("data", (c) => out.push(c)); p.stderr.on("data", (c) => (err += c)); p.on("error", (e) => { if (!over) { over = true; rej(e); } });
+    const fin = (code) => { if (over) return; over = true; code === 0 ? res(out.join("")) : rej(new Error("offline: " + err.trim())); }; p.on("close", fin); p.on("exit", (code) => setTimeout(() => fin(code), 400));
+  });
+}
+// one request; the status comes back on a last line of its own
+async function dbCall(path, method, file) {
+  const txt = await curlRun([...(method ? ["-X", method] : []), ...(file ? ["-H", "Content-Type: application/json", "--data-binary", "@" + file] : []), "-w", "\n%{http_code}", `https://${SYNC.cfg.u}/squads/${path}.json${method ? "?print=silent" : ""}`]);
+  const i = txt.lastIndexOf("\n"), code = +txt.slice(i + 1);
+  if (code === 401 || code === 403) throw new Error("The database said no. Check that its Rules were pasted in and published.");
+  if (code === 404 || code === 423) throw new Error("There's no database at that address. Copy the address from the Data tab again.");
+  if (code < 200 || code >= 300) throw new Error("The database answered with error " + code + ".");
+  return txt.slice(0, i);
+}
+// what the others get: your name, the quests you're on, and how far along each one is
+function syncMine() {
+  const one = (mode) => { const p = mode === st.mode ? prog : fixProg(LS.get("prog." + mode, null)), a = Object.keys(p.active).filter((id) => p.active[id] && !p.done[id]).slice(0, 300), o = {}, c = {}; for (const id of a) { if (p.obj[id]?.length) o[id] = p.obj[id]; if (p.cnt[id]) c[id] = p.cnt[id]; } return { a, o, c }; };
+  return { v: 1, n: LS.get("myName", "") || "Buddy", pve: one("pve"), regular: one("regular") };
+}
+function fixMate(id, j, t) {
+  const one = (x) => { const a = (Array.isArray(x?.a) ? x.a : []).filter((q) => /^[0-9a-z]{1,40}$/i.test(q)).slice(0, 300), o = {}, c = {}; for (const q of a) { if (Array.isArray(x.o?.[q])) o[q] = x.o[q].filter(Number.isInteger).slice(0, 60); if (x.c?.[q] && typeof x.c[q] === "object") { c[q] = {}; for (const [k, n] of Object.entries(x.c[q]).slice(0, 60)) if (/^\d{1,2}$/.test(k) && n > 0) c[q][k] = Math.floor(+n) || 0; } } return { a, o, c }; };
+  return { id, n: String(j.n || "Buddy").slice(0, 20), t: Math.min(Date.now(), Number(t) || 0), pve: one(j.pve), regular: one(j.regular) };
+}
+const mates = () => (SYNC.cfg ? LS.get("syncMates", []) : []);
+async function syncNow(loud) {
+  clearTimeout(SYNC.t); if (!SYNC.cfg) return; SYNC.t = setTimeout(syncNow, SYNC.fails > 3 ? 5 * 60e3 : 60e3);
+  if (SYNC.busy || !desktop?.childProcess || (await permState()) !== "granted" || !fileReady) return;
+  SYNC.busy = true; const cfg = SYNC.cfg, before = SYNC.err;
+  try {
+    const { room } = await syncKeys(), mine = JSON.stringify(syncMine());
+    if (mine !== SYNC.sent || Date.now() - SYNC.sentAt > 10 * 60e3) { // only when something changed, plus a sign of life every ten minutes
+      const file = winJoin(await desktop.os.homedir(), DATA_DIR, "sync.json");
+      await desktop.fs.mkdir(DIR, { recursive: true }); await desktop.fs.writeFile(DIR + "/sync.json", JSON.stringify({ t: Date.now(), d: await seal(JSON.parse(mine)) }), "utf8");
+      await dbCall(room + "/" + cfg.id, "PUT", file); if (SYNC.cfg !== cfg) return; SYNC.sent = mine; SYNC.sentAt = Date.now();
+    }
+    const all = JSON.parse(await dbCall(room)) || {}, l = []; if (SYNC.cfg !== cfg) return;
+    for (const [id, e] of Object.entries(all).slice(0, 12)) { if (id === cfg.id || !e?.d || Date.now() - e.t > 30 * 864e5) continue; try { l.push(fixMate(id, await unseal(e.d), e.t)); } catch {} }
+    l.sort((a, b) => (a.id < b.id ? -1 : 1)); const old = JSON.stringify(LS.get("syncMates", [])), gone = LS.get("syncMates", []), fresh = JSON.stringify(l) !== old; LS.set("syncMates", l);
+    for (const m of l) if (!gone.some((x) => x.id === m.id)) toast(`Linked with ${m.n}`, 5000);
+    SYNC.at = Date.now(); SYNC.err = ""; SYNC.fails = 0; if (fresh) syncChanged(); else if (before || loud) syncRedraw();
+  } catch (e) {
+    SYNC.fails++; SYNC.err = /^offline/.test(e.message) ? "Can't reach the database right now. It keeps trying." : e.message; if (SYNC.err !== before || loud) syncRedraw();
+  } finally { SYNC.busy = false; if (SYNC.cfg !== cfg) syncNow(true); }
+}
+function syncSoon() { if (!SYNC.cfg) return; clearTimeout(SYNC.t); SYNC.t = setTimeout(syncNow, 4000); }
+// don't redraw a form somebody is typing in
+function syncRedraw() { if (st.tab === "plan" && D && !document.activeElement?.closest?.("#planBody input")) renderPlan(); }
+function syncChanged() { homeChanged(); dirtyTabs.add("plan"); if (st.tab === "plan") { if (!document.activeElement?.closest?.("#planBody input")) renderTab("plan"); } if (st.tab === "items" && D) { renderItemList(); if (I.sel) renderItemDetail(); } }
+function setSync(c) { SYNC.cfg = c; SYNC.keys = null; SYNC.sent = ""; SYNC.err = ""; SYNC.at = 0; SYNC.fails = 0; LS.set("syncMates", []); setExtra("sync", c); syncChanged(); if (c) syncNow(true); else clearTimeout(SYNC.t); }
+const newId = () => hexOfBytes(crypto.getRandomValues(new Uint8Array(8)));
+async function leaveSquad() {
+  const c = SYNC.cfg; if (!c) return; let ok = true;
+  try { const { room } = await syncKeys(); await dbCall(room + "/" + c.id, "DELETE"); } catch { ok = false; }
+  setSync(null); toast(ok ? "You left the squad, and your entry was deleted" : "You left the squad. Your last entry couldn't be deleted, so your buddies may still see it", 6000);
+}
+// what the squad still needs of one item
+function squadNeeds(id) {
+  const out = []; for (const b of buddies()) for (const n of D.needs[id] || []) {
+    if (n.k !== "q" || n.any || !b.a.includes(n.id) || b.o?.[n.id]?.includes(n.oi)) continue;
+    const left = n.c - (b.c?.[n.id]?.[n.oi] || 0), t = IDX.taskById[n.id]; if (left > 0 && t) out.push({ n: b.n, left, q: t.n, fir: n.fir, old: Date.now() - b.t > 864e5 ? Math.round((Date.now() - b.t) / 864e5) : 0 });
+  }
+  return out;
+}
+const squadNeedText = (x) => `${x.n} needs ${fmt(x.left)} for ${x.q}${x.fir ? " (found in raid)" : ""}${x.old ? `, as of ${plural(x.old, "day")} ago` : ""}`;
+function syncHtml() {
+  const c = SYNC.cfg, l = mates(), name = LS.get("myName", "");
+  const nm = `<label style="display:block;font-size:14px;margin-bottom:8px">Your game name<input class="inp" id="syName" maxlength="20" value="${esc(name)}" autocomplete="off" style="display:block;max-width:220px;margin-top:4px"></label>`;
+  if (!c) return `<b>Squad sync</b><p class="dim" style="margin:2px 0 10px;font-size:14px">Link up once, and your quest progress is shared by itself about once a minute. Item cards then show what your buddy still needs.</p>${nm}
+    <div style="display:flex;gap:8px;flex-wrap:wrap"><input class="inp" id="syJoin" placeholder="Got a squad code? Paste it here" autocomplete="off" style="flex:1 1 200px;width:auto"><button class="btn pri" id="syJoinGo">Join</button><button class="btn" id="syNew" aria-expanded="${!!SYNC.form}">Start a squad</button></div>
+    ${SYNC.form ? `<div style="margin-top:10px;font-size:14px">Paste your Firebase Realtime Database address. Only the person starting the squad needs this.<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px"><input class="inp" id="syUrl" placeholder="https://my-project-default-rtdb.firebaseio.com" autocomplete="off" style="flex:1 1 240px;width:auto"><button class="btn pri" id="syUrlGo">Start</button></div></div>` : ""}`;
+  const st1 = SYNC.err ? `<span style="color:var(--bad)">${esc(SYNC.err)}</span>` : SYNC.at ? (l.length ? `<span style="color:var(--pmc)">Linked with ${esc(l.map((m) => m.n).join(", "))}.</span> <span class="muted">Swaps about once a minute.</span>` : `<span style="color:var(--pmc)">Connected.</span> Nobody else is here yet. Send your buddy the squad code.`) : `<span class="muted">Connecting…</span>`;
+  return `<b>Squad sync</b><div style="margin:4px 0 10px;font-size:14px">${st1}</div>${nm}<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn pri" id="syCopy">Copy squad code</button><button class="btn" id="syNow">Sync now</button><button class="btn" id="syLeave">Leave squad</button></div>
+    ${SYNC.show ? `<textarea class="inp" readonly style="margin-top:8px" aria-label="Squad code">${esc(syncCode())}</textarea>` : ""}<p class="muted" style="margin:8px 0 0;font-size:13px">Shares your game name, the quests you're on and how far along they are, encrypted. Anyone with the squad code can join, so only send it to people you play with.</p>`;
+}
+function bindSync() {
+  const save = () => LS.set("myName", $("#syName").value.trim().slice(0, 20)), named = () => { save(); if (LS.get("myName", "")) return true; toast("Type your game name first, so your buddy knows who it is"); $("#syName").focus(); return false; };
+  $("#syName").addEventListener("change", () => { save(); syncSoon(); });
+  $("#syNew")?.addEventListener("click", () => { save(); SYNC.form = !SYNC.form; renderPlan(); if (SYNC.form) $("#syUrl").focus(); });
+  const start = () => { if (!named()) return; const u = cleanHost($("#syUrl").value); if (!u) { toast("That isn't a Realtime Database address. It ends in firebaseio.com or firebasedatabase.app", 6000); return; } SYNC.form = null; document.activeElement?.blur(); setSync({ u, k: b64(crypto.getRandomValues(new Uint8Array(32))), id: newId() }); };
+  const join = () => { if (!named()) return; const c = readSyncCode($("#syJoin").value); if (!c) { toast(/TFK1\./.test($("#syJoin").value) ? "That's a one-time quest code. It goes in the box further down" : "That isn't a squad code. It starts with TFKS1", 6000); return; } SYNC.form = null; document.activeElement?.blur(); setSync({ ...c, id: newId() }); };
+  $("#syUrlGo")?.addEventListener("click", start); $("#syUrl")?.addEventListener("keydown", (e) => e.key === "Enter" && start());
+  $("#syJoinGo")?.addEventListener("click", join); $("#syJoin")?.addEventListener("keydown", (e) => e.key === "Enter" && join());
+  $("#syCopy")?.addEventListener("click", () => navigator.clipboard.writeText(syncCode()).then(() => toast("Squad code copied. Send it to your buddy."), () => { SYNC.show = 1; renderPlan(); toast("Couldn't copy it, so it's in the box."); }));
+  $("#syNow")?.addEventListener("click", () => { SYNC.fails = 0; syncNow(true).then(() => !SYNC.err && toast("Synced")); });
+  let armed = false; $("#syLeave")?.addEventListener("click", (e) => { if (!armed) { armed = true; e.target.textContent = "Click again to leave"; setTimeout(() => { armed = false; if (e.target.isConnected) e.target.textContent = "Leave squad"; }, 3000); return; } leaveSquad(); });
+}
+
+// ---------- or swap quest codes by hand, no account or server needed ----------
+const squadOwn = () => LS.get("squad", []).filter((b) => b && Array.isArray(b.a));
+// synced buddies first; a pasted code from someone who's also synced is out of date, so it's left out
+const squad = () => { const l = mates().map((m) => ({ n: m.n, m: st.mode, ...m[st.mode], t: m.t, sync: 1 })); return [...l, ...squadOwn().filter((b) => !l.some((x) => x.n.toLowerCase() === b.n.toLowerCase()))]; };
 function squadCode() {
   const a = Object.keys(prog.active).filter(isActive), o = {}; for (const id of a) if (prog.obj?.[id]) o[id] = prog.obj[id];
   return "TFK1." + btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify({ n: LS.get("myName", ""), m: st.mode, a, o, t: Date.now() }))));
@@ -2522,25 +2847,26 @@ function readSquadCode(txt) {
 }
 function squadHtml(m) {
   const list = squad(), code = I.squadCode;
-  return `<div class="sgrp"><b>Playing with a buddy?</b><p class="dim" style="margin:2px 0 10px;font-size:14px">Swap quest codes and each of you sees what the other still needs on this map. Home then picks the best map for both of you. Codes are a snapshot, so swap again after a few raids.</p>
+  return `<div class="sgrp">${syncHtml()}<details id="sqHand"${I.sqHand || code ? " open" : ""} style="margin-top:12px"><summary class="muted" style="cursor:pointer;font-size:14px">Or swap codes by hand</summary><p class="dim" style="margin:6px 0 10px;font-size:14px">No account needed, but a code is a snapshot, so swap again after a few raids.</p>
     <div style="display:flex;gap:8px;flex-wrap:wrap"><input class="inp" id="sqName" maxlength="20" placeholder="Your name" value="${esc(LS.get("myName", ""))}" style="width:130px"><button class="btn" id="sqCopy">Copy my code</button><input class="inp" id="sqIn" placeholder="Paste their code" autocomplete="off" style="flex:1 1 160px;width:auto"></div>
-    ${code ? `<textarea class="inp" readonly style="margin-top:8px" aria-label="Your quest code">${esc(code)}</textarea>` : ""}
-    ${list.map((b, i) => {
+    ${code ? `<textarea class="inp" readonly style="margin-top:8px" aria-label="Your quest code">${esc(code)}</textarea>` : ""}</details>
+    ${list.map((b) => {
       const done = (tid, oi) => !!b.o?.[tid]?.includes(oi);
       const qs = b.a.map((id) => IDX.taskById[id]).filter(Boolean).map((t) => ({ t, l: planObjectives(t, m, done).filter(({ o }) => o.m.length || o.pts.length || t.map) })).filter((x) => x.l.length);
       const age = Math.round((Date.now() - b.t) / 3600e3);
-      return `<div style="margin-top:14px;border-top:1px solid var(--line2);padding-top:10px"><div style="display:flex;justify-content:space-between;gap:8px;align-items:center"><span><b>${esc(b.n)}</b> <span class="muted">· ${plural(qs.length, "quest")} here · from ${age < 1 ? "just now" : age < 48 ? plural(age, "hour") + " ago" : plural(Math.round(age / 24), "day") + " ago"}${b.m !== st.mode ? ` · ${b.m === "pve" ? "PvE" : "PvP"} quests` : ""}</span></span><button class="btn" data-sqx="${i}" style="height:28px">Remove</button></div>${qs.map(({ t, l }) => `<div style="padding:8px 0 0"><a href="#" data-sqq="${esc(t.id)}">${esc(t.n)}</a>${isActive(t.id) ? ' <span class="pill ok">you both have it</span>' : ""}${l.map(({ o }) => `<div class="dim" style="font-size:13.5px;padding:2px 0 0 12px">${esc(o.d)}${o.c > 1 && !/\d/.test(o.d) ? ` × ${o.c}` : ""}</div>`).join("")}</div>`).join("") || `<div class="muted" style="font-size:13.5px;padding-top:6px">Nothing on this map.</div>`}</div>`;
+      return `<div style="margin-top:14px;border-top:1px solid var(--line2);padding-top:10px"><div style="display:flex;justify-content:space-between;gap:8px;align-items:center"><span><b>${esc(b.n)}</b> <span class="muted">· ${plural(qs.length, "quest")} here · from ${age < 1 ? "the last hour" : age < 48 ? plural(age, "hour") + " ago" : plural(Math.round(age / 24), "day") + " ago"}${b.m !== st.mode ? ` · ${b.m === "pve" ? "PvE" : "PvP"} quests` : ""}</span></span>${b.sync ? '<span class="pill ok">synced</span>' : `<button class="btn" data-sqx="${esc(b.n)}" style="height:28px">Remove</button>`}</div>${qs.map(({ t, l }) => `<div style="padding:8px 0 0"><a href="#" data-sqq="${esc(t.id)}">${esc(t.n)}</a>${isActive(t.id) ? ' <span class="pill ok">you both have it</span>' : ""}${l.map(({ o }) => `<div class="dim" style="font-size:13.5px;padding:2px 0 0 12px">${esc(o.d)}${o.c > 1 && !/\d/.test(o.d) ? ` × ${o.c}` : ""}</div>`).join("")}</div>`).join("") || `<div class="muted" style="font-size:13.5px;padding-top:6px">Nothing on this map.</div>`}</div>`;
     }).join("")}</div>`;
 }
 function bindSquad() {
+  bindSync(); $("#sqHand").addEventListener("toggle", (e) => (I.sqHand = e.target.open));
   $("#sqName").addEventListener("change", (e) => LS.set("myName", e.target.value.trim().slice(0, 20)));
   $("#sqCopy").addEventListener("click", () => { LS.set("myName", $("#sqName").value.trim().slice(0, 20)); const c = squadCode(); navigator.clipboard.writeText(c).then(() => toast("Code copied. Paste it to your buddy."), () => { I.squadCode = c; renderPlan(); toast("Couldn't copy it, so it's in the box."); }); });
   $("#sqIn").addEventListener("input", (e) => {
     const v = e.target.value.trim(); if (!v) return; const b = readSquadCode(v);
     if (!b) { if (v.length > 30) toast("That isn't a Field Kit quest code"); return; }
-    const l = squad().filter((x) => x.n !== b.n); l.push(b); LS.set("squad", l.slice(-3)); homeChanged(); renderPlan(); toast(`Added ${b.n}: ${plural(b.a.length, "tracked quest")}`);
+    const l = squadOwn().filter((x) => x.n !== b.n); l.push(b); LS.set("squad", l.slice(-3)); homeChanged(); renderPlan(); toast(`Added ${b.n}: ${plural(b.a.length, "tracked quest")}`);
   });
-  $$("#planBody [data-sqx]").forEach((b) => b.addEventListener("click", () => { const l = squad(); l.splice(+b.dataset.sqx, 1); LS.set("squad", l); homeChanged(); renderPlan(); }));
+  $$("#planBody [data-sqx]").forEach((b) => b.addEventListener("click", () => { const l = squadOwn().filter((x) => x.n !== b.dataset.sqx); LS.set("squad", l); homeChanged(); renderPlan(); }));
   $$("#planBody [data-sqq]").forEach((a) => a.addEventListener("click", (e) => { e.preventDefault(); openQuest(a.dataset.sqq); }));
 }
 
@@ -2681,7 +3007,7 @@ const chartRO = new ResizeObserver(() => drawChart()); chartRO.observe($("#aChar
 
 // ============================== ITEMS ==============================
 const I = { mode: "search", sel: null };
-const IGROUPS = [["prices", "Prices", [["search", "Search"], ["price", "Price check"], ["keep", "Keep for quests"], ["barters", "Barters"], ["sales", "Flea sales"], ["restock", "Restocks"]]], ["keys", "Keys", [["keys", "My keys"]]], ["hideout", "Hideout", [["hide", "Upgrades"], ["crafts", "Crafts"], ["circle", "Cultist circle"]]]];
+const IGROUPS = [["prices", "Prices", [["search", "Search"], ["scan", "Item scanner"], ["price", "Price check"], ["keep", "Keep for quests"], ["barters", "Barters"], ["sales", "Flea sales"], ["restock", "Restocks"]]], ["keys", "Keys", [["keys", "My keys"]]], ["hideout", "Hideout", [["hide", "Upgrades"], ["crafts", "Crafts"], ["circle", "Cultist circle"]]]];
 const groupOf = (m) => IGROUPS.find((g) => g[2].some((x) => x[0] === m)) || IGROUPS[0];
 function renderItemModes() {
   const g = groupOf(I.mode);
@@ -2734,6 +3060,8 @@ function renderItemList() {
     html = salesHtml();
   } else if (I.mode === "circle") {
     html = circleHtml();
+  } else if (I.mode === "scan") {
+    html = itemScanHtml();
   } else if (I.mode === "price") {
     html = pricePanelHtml();
   } else if (I.mode === "hide") {
@@ -2743,7 +3071,7 @@ function renderItemList() {
   }
   box.innerHTML = html;
   $$("#iList button.li[data-id]").forEach((b) => b.addEventListener("click", () => selectItem(b.dataset.id)));
-  $$("#iList [data-hst]").forEach((sel) => sel.addEventListener("change", () => { const b = hideBuilt(), was = b[sel.dataset.hst] || 0; b[sel.dataset.hst] = +sel.value; setExtra("hide." + st.mode, b); spendHave(sel.dataset.hst, was, +sel.value); homeChanged(); tickScav(); renderItemList(); dirtyTabs.add("ammo"); if (I.sel) renderItemDetail(); }));
+  $$("#iList [data-hst]").forEach((sel) => sel.addEventListener("change", () => { hidSaw(sel.dataset.hst); const b = hideBuilt(), was = b[sel.dataset.hst] || 0; b[sel.dataset.hst] = +sel.value; setExtra("hide." + st.mode, b); spendHave(sel.dataset.hst, was, +sel.value); homeChanged(); tickScav(); renderItemList(); dirtyTabs.add("ammo"); if (I.sel) renderItemDetail(); }));
   $$("#iList [data-hopen]").forEach((b) => b.addEventListener("click", () => { I.hideOpen = I.hideOpen === b.dataset.hopen ? null : b.dataset.hopen; renderItemList(); }));
   $$("#iList [data-hall]").forEach((b) => b.addEventListener("click", () => { I.hideAll = b.dataset.hall === "1"; renderItemList(); }));
   $$("#iList [data-goi]").forEach((b) => b.addEventListener("click", () => selectItem(b.dataset.goi)));
@@ -2760,6 +3088,8 @@ function renderItemList() {
   $$("#iList [data-kfshow]").forEach((b) => b.addEventListener("click", () => { KF.show = b.dataset.kfshow; LS.set("kfShow", KF.show); renderItemList(); }));
   if (I.mode === "keys") bindScanPanel();
   if (I.mode === "price") bindPricePanel();
+  if (I.mode === "scan") bindScanMode();
+  if (I.mode === "hide") bindHidPanel();
   if (I.mode === "circle") bindCircle();
   $("#iList [data-allcrafts]")?.addEventListener("change", (e) => { I.allCrafts = e.target.checked; renderItemList(); });
   $("#iList [data-alloffers]")?.addEventListener("change", (e) => { I.allOffers = e.target.checked; renderItemList(); });
@@ -2795,7 +3125,7 @@ function hideoutHtml() {
     const parts = n ? n.req.filter((r) => !MONEY.test(r.id)) : [], got = parts.filter((r) => haveOf(r.id) >= r.c).length, ready = n && !blocked && got === parts.length;
     return { sortKey: !n ? 3 : blocked ? 2 : ready ? 0 : 1, html: `<div class="hst"><div style="display:flex;align-items:center;gap:8px"><button class="hname" data-hopen="${esc(h.id)}" aria-expanded="${open}"${n ? "" : " disabled"}><b>${esc(h.n)}</b><span class="muted">${!n ? "finished" : blocked ? `level ${n.l} needs ${blocked} other thing${blocked > 1 ? "s" : ""} first` : ready ? `level ${n.l}: <span style="color:var(--pmc)">you have everything</span>` : `level ${n.l}: ${got} of ${parts.length} items${cost ? `, about ${fmt(cost)} ₽ to go` : ""}`}</span></button><select class="inp" data-hst="${esc(h.id)}" aria-label="${esc(h.n)} level" style="width:104px;height:30px">${Array.from({ length: max + 1 }, (_, l) => `<option value="${l}"${l === cur ? " selected" : ""}>${l === 0 ? "Not built" : "Level " + l}</option>`).join("")}</select></div>${open && n ? `<div style="padding:4px 0 8px 2px;font-size:14px">${n.req.map((r) => { const p = MONEY.test(r.id) ? null : buyCost(r.id); return `<div class="need" style="padding:4px 0"><span><a href="#" data-goitem2="${esc(r.id)}">${esc(itemN(r.id))}</a> ${MONEY.test(r.id) ? "× " + fmt(r.c) : `<span style="color:${haveOf(r.id) >= r.c ? "var(--pmc)" : "var(--need)"}">${fmt(Math.min(haveOf(r.id), r.c))} / ${fmt(r.c)}</span>`}${r.fir ? ' <span class="pill fir">FIR</span>' : ""}</span><span class="num muted">${p && haveOf(r.id) < r.c ? "~" + fmt(p * (r.c - haveOf(r.id))) + " ₽" : ""}</span></div>`; }).join("")}${sts.map((x) => req(x.ok, `${esc(IDX.hideById[x.r.id]?.n || "Station")} level ${x.r.l}`)).join("")}${trs.map((x) => req(x.ok, `${esc(traderName(x.r.t))} level ${x.r.l}`)).join("")}${(n.sk || []).map((r) => req(null, `${esc(r.n)} skill ${r.l}`)).join("")}${n.ct ? `<div class="muted" style="font-size:13px;padding-top:4px">Takes ${fmtDur(n.ct)} to build</div>` : ""}</div>` : ""}</div>` };
   });
-  return `<div style="padding:10px 12px;border-bottom:1px solid var(--line)"><div class="muted" style="font-size:13px;margin-bottom:6px">Set the level you've built. Press a station to see what its next level takes; ones you can build now are first.</div>${rows.sort((a, b) => a.sortKey - b.sortKey).map((r) => r.html).join("")}</div>
+  return hidPanelHtml() + `<div style="padding:10px 12px;border-bottom:1px solid var(--line)"><div class="muted" style="font-size:13px;margin-bottom:6px">Set the level you've built. Press a station to see what its next level takes; ones you can build now are first.</div>${rows.sort((a, b) => a.sortKey - b.sortKey).map((r) => r.html).join("")}</div>
     <div style="padding:8px 12px;display:flex;gap:8px;align-items:center;flex-wrap:wrap"><b style="font:700 15px var(--f-h);flex:1">Items to collect</b><div class="seg"><button data-hall="0" aria-pressed="${!all}">Next upgrades</button><button data-hall="1" aria-pressed="${all}">All levels</button></div></div>` +
     (ids.length ? `<div class="muted" style="padding:0 12px 8px;font-size:13px">Set how many you already have. When you mark a level built, what it used comes off.</div>` + [...ids].sort((a, b) => (haveOf(a) >= agg[a].c) - (haveOf(b) >= agg[b].c)).map((id) => collectRow(id, agg[id])).join("") : `<div class="empty">Nothing left to build</div>`);
 }
@@ -2908,9 +3238,9 @@ function bindScanPanel() {
   $("#kScanCancel")?.addEventListener("click", () => { SCAN.found = null; SCAN.msg = ""; renderItemList(); });
 }
 document.addEventListener("paste", (e) => {
-  if (st.tab !== "items" || !["keys", "price"].includes(I.mode) || !SCAN.sample || !SCAN.img) return;
+  if (st.tab !== "items" || !["keys", "price", "hide"].includes(I.mode) || !SCAN.sample || !SCAN.img) return;
   const f = [...(e.clipboardData?.files || [])].find((x) => /^image\//.test(x.type)); if (!f) return;
-  e.preventDefault(); I.mode === "price" ? scanPrices(async () => f) : scanKeys(async () => f);
+  e.preventDefault(); I.mode === "price" ? scanPrices(async () => f) : I.mode === "hide" ? readHideout(async () => [{ blob: f }]) : scanKeys(async () => f);
 });
 const KF = { map: LS.get("kfMap", ""), show: LS.get("kfShow", "all"), sort: LS.get("kfSort", "rec") };
 const MAPORDER = Object.keys(MAPCOL);
@@ -3073,6 +3403,228 @@ async function priceHotkey() {
   scanPrices(() => latestShotBlob(3));
 }
 
+// ============================== HIDEOUT LEVELS FROM SCREENSHOTS (asks Claude to read them; nothing changes until you press Save) ==============================
+const HID = { busy: false, msg: "", rows: null, same: 0, seen: {} };
+const hidSaw = (id) => (HID.seen[st.mode + id] = Date.now());
+// stations no screenshot from the last hour showed clearly. Finished ones don't matter, and a shot or two of single stations isn't a look at the whole hideout
+function hidMissed() {
+  const built = hideBuilt(), all = D.hideout.filter((h) => h.lv.length > 1 || h.lv[0]?.req.length), saw = (h) => Date.now() - (HID.seen[st.mode + h.id] || 0) < 3600e3;
+  return all.filter(saw).length < 5 ? [] : all.filter((h) => !saw(h) && (built[h.id] || 0) < Math.max(...h.lv.map((l) => l.l)));
+}
+const toBlob = (b64, name) => { const bin = atob(b64), u8 = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i); return new Blob([u8], { type: /\.png$/i.test(name) ? "image/png" : "image/jpeg" }); };
+// screenshots from the last 15 minutes that haven't been used for this yet, oldest first
+async function recentShots(max = 8) {
+  if (!desktop?.fs) throw new Error("Reading the screenshot folder needs the installed app. Pick or paste a picture instead.");
+  if (!LIVE.dir) LIVE.dir = await findShotsDir();
+  const names = (await desktop.fs.readdir(LIVE.dir).catch(() => [])).filter((e) => e.isFile && /\.(png|jpe?g)$/i.test(e.name)).map((e) => e.name).sort().slice(-30), used = LS.get("hidShotAt", 0), out = [];
+  for (const n of names) { const t = (await desktop.fs.stat(winJoin(LIVE.dir, n)).catch(() => null))?.mtimeMs; if (t && t > used && Date.now() - t < 15 * 60e3) out.push({ n, t }); }
+  out.sort((a, b) => a.t - b.t);
+  if (!out.length) throw new Error("No new screenshots from the last 15 minutes. Open a station in your hideout, press Tarkov's screenshot key, then try again.");
+  return Promise.all(out.slice(-max).map(async (x) => ({ t: x.t, blob: toBlob(await desktop.fs.readFile(winJoin(LIVE.dir, x.n), "base64"), x.n) })));
+}
+async function readHideout(getShots) {
+  if (HID.busy || !SCAN.sample || !SCAN.img) return;
+  HID.busy = true; HID.rows = null; HID.msg = "Reading your screenshots…"; renderItemList();
+  try {
+    const mode = st.mode, shots = await getShots(), stations = D.hideout, got = {}; let bad = 0, why = null;
+    const list = stations.map((h, i) => `${i}: ${h.n} (highest level ${Math.max(...h.lv.map((l) => l.l))})`).join("\n");
+    for (let k = 0; k < shots.length; k++) { // in order, so a later screenshot has the last word
+      if (shots.length > 1) { HID.msg = `Reading screenshot ${k + 1} of ${shots.length}…`; renderItemList(); }
+      try {
+        const tiles = await tilesFrom(shots[k].blob);
+        const res = await SCAN.sample.json(`The attached image${tiles.length > 1 ? "s are overlapping tiles of ONE screenshot" : " is a screenshot"} from the game Escape from Tarkov. If it shows the player's hideout, say which level each station has ALREADY been built to. Stations (index: name):\n\n${list}\n\nRules:\n- Report a station only if you can read its name, or are certain of its icon, AND can read its current level.\n- An open station often shows its next level too, with the items that level requires. That is not its current level. If an upgrade is still being built, report the level before it.\n- A station that is shown as not built yet is level 0.\n- Never guess. Leave out anything you aren't sure of.\n\nReply with only a JSON array like [{"i": 3, "level": 2}]. If the image doesn't show the hideout, or nothing is readable, reply [].`, { images: tiles, cache: false, modelTier: "default" });
+        for (const x of Array.isArray(res) ? res : []) { const h = stations[Number(x?.i)], l = Number(x?.level); if (x?.level != null && h && Number.isInteger(l) && l >= 0 && l <= Math.max(...h.lv.map((y) => y.l))) got[h.id] = l; }
+      } catch (e) { if (["not_granted", "sampling_disabled", "rate_limited"].includes(e?.code)) throw e; bad++; why = e; }
+    }
+    if (bad === shots.length) throw why;
+    if (mode !== st.mode) throw new Error("You switched game mode while it was reading. Try again.");
+    const built = hideBuilt(), ids = Object.keys(got); ids.forEach(hidSaw);
+    HID.same = ids.filter((id) => got[id] === (built[id] || 0)).length;
+    // a lower level than you've saved is more likely a misread than a demolition: shown, but left unticked
+    HID.rows = ids.filter((id) => got[id] !== (built[id] || 0)).map((id) => ({ id, l: got[id], was: built[id] || 0, on: got[id] > (built[id] || 0) }));
+    HID.at = Math.max(0, ...shots.map((x) => x.t || 0));
+    HID.msg = HID.rows.length ? "" : ids.length ? `Read ${plural(ids.length, "station")}. ${ids.length === 1 ? "It already matches" : "They already match"} what's saved.` : "Couldn't read any station levels. Open a station so its name and level are showing, then take the screenshot.";
+    if (!HID.rows.length) HID.rows = null; if (ids.length && !HID.rows) LS.set("hidShotAt", HID.at);
+    if (bad) HID.msg += ` ${plural(bad, "screenshot")} couldn't be read.`;
+  } catch (e) {
+    const code = e && e.code;
+    HID.msg = code === "not_granted" || code === "sampling_disabled" ? "Claude isn't allowed for this app, so it can't read screenshots." : code === "rate_limited" ? "Too many reads just now. Try again in a minute." : (e && e.message) || "Couldn't read that.";
+  } finally { HID.busy = false; renderItemList(); }
+}
+function hidPanelHtml() {
+  if (!SCAN.sample || !SCAN.img) return "";
+  const dis = HID.busy ? " disabled" : "", miss = hidMissed();
+  return `<div style="padding:10px 12px;border-bottom:1px solid var(--line)"><b>Read my levels from screenshots</b><div class="muted" style="font-size:13px;margin:4px 0 8px">In your hideout, open a station and press Tarkov's screenshot key. Do that for as many as you like, up to 8 at a time, then press Read. The pictures go to Claude to be read.</div><div style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn pri" id="hidRead"${dis}>Read screenshots</button><button class="btn" id="hidPick"${dis}>Pick pictures</button><input type="file" id="hidFile" accept="${esc((SCAN.types || []).join(","))}" multiple hidden></div>${HID.msg ? `<div style="margin-top:8px">${esc(HID.msg)}</div>` : ""}` +
+    (HID.rows ? `<div style="margin-top:10px"><b>${plural(HID.rows.length, "change")} found.</b> <span class="muted">Untick any it got wrong.${HID.same ? ` ${HID.same} already matched.` : ""}</span></div>${HID.rows.map((x, i) => `<label class="lrow"><input type="checkbox" data-hid="${i}"${x.on ? " checked" : ""}> <span style="flex:1">${esc(IDX.hideById[x.id].n)}</span><span class="num">${x.was ? "level " + x.was : "not built"} → <b>${x.l ? "level " + x.l : "not built"}</b></span></label>`).join("")}<div style="display:flex;gap:6px;margin-top:8px"><button class="btn pri" id="hidSave">Save these levels</button><button class="btn" id="hidNo">Cancel</button></div>` : "") + (HID.busy || !miss.length ? "" : `<div id="hidMiss" style="margin-top:10px;font-size:14px"><b>Didn't see:</b> ${esc(miss.map((h) => h.n).join(", "))}. <span class="muted">Open ${miss.length === 1 ? "it" : "each one"} in game, take a screenshot and read again, or set the level below.</span></div>`) + `</div>`;
+}
+function bindHidPanel() {
+  $("#hidRead")?.addEventListener("click", () => readHideout(recentShots));
+  $("#hidPick")?.addEventListener("click", () => $("#hidFile").click());
+  $("#hidFile")?.addEventListener("change", (e) => { const f = [...(e.target.files || [])].slice(0, 8); if (f.length) readHideout(async () => f.map((blob) => ({ blob }))); });
+  $$("[data-hid]").forEach((c) => c.addEventListener("change", () => (HID.rows[+c.dataset.hid].on = c.checked)));
+  $("#hidNo")?.addEventListener("click", () => { HID.rows = null; HID.msg = ""; renderItemList(); });
+  $("#hidSave")?.addEventListener("click", () => {
+    const b = hideBuilt(), take = HID.rows.filter((x) => x.on);
+    for (const x of take) b[x.id] = x.l; setExtra("hide." + st.mode, b);
+    for (const x of take) if (x.was && x.l === x.was + 1) spendHave(x.id, x.was, x.l); // a fresh upgrade used up its parts; first-time setup didn't
+    if (HID.at) LS.set("hidShotAt", HID.at); HID.rows = null; HID.msg = `Saved ${plural(take.length, "station")}. Items those levels needed no longer say keep.`;
+    homeChanged(); tickScav(); dirtyTabs.add("ammo"); renderItemList(); if (I.sel) renderItemDetail();
+  });
+}
+
+// ============================== ITEM SCANNER (rest the mouse on an item: read its name off the screen, say what it's worth and whether to keep it) ==============================
+// The reading is done by scan.ps1, a small PowerShell helper that uses Windows' own text recognition. Matching the text to an item happens here.
+const SCN = { on: LS.get("scanOn", true), auto: LS.get("scanAuto", true), p: null, state: "off", why: "", buf: "", log: LS.get("scanLog", []), last: null, ov: "unknown", tries: 0 };
+// letters that text recognition mixes up count as the same letter
+const canon = (s) => String(s).toLowerCase().normalize("NFKD").replace(/[0]/g, "o").replace(/[1|!íì]/g, "l").replace(/i/g, "l").replace(/5/g, "s").replace(/[^a-z0-9]/g, "");
+const grams = (c) => { const s = new Set(); for (let i = 0; i < c.length - 1; i++) s.add(c.slice(i, i + 2)); return s; };
+function scanIndex() {
+  if (IDX.scan) return IDX.scan;
+  const full = new Map(), short = new Map(), list = [], by = new Map();
+  for (const { i } of IDX.itemList) {
+    const c = canon(i.n), s = canon(i.s); if (c.length < 2) continue;
+    if (!full.has(c)) { full.set(c, i.id); const g = grams(c), n = list.push({ id: i.id, c, g: g.size }) - 1; for (const x of g) { let a = by.get(x); if (!a) by.set(x, (a = [])); a.push(n); } }
+    if (s.length > 1) short.set(s, short.has(s) && short.get(s) !== i.id ? null : i.id); // two items with one short name: can't tell
+  }
+  return (IDX.scan = { full, short, list, by });
+}
+// the closest full names to some text, scored 0 to 1
+function closest(c) {
+  const X = scanIndex(), g = grams(c), hits = new Map();
+  for (const x of g) for (const n of X.by.get(x) || []) hits.set(n, (hits.get(n) || 0) + 1);
+  let a = null, b = 0;
+  for (const [n, h] of hits) { const e = X.list[n], s = (2 * h) / (g.size + e.g); if (!a || s > a.s) { b = a ? a.s : 0; a = { id: e.id, s, c: e.c }; } else if (s > b) b = s; }
+  return a && { ...a, gap: a.s - b };
+}
+const boxOf = (ws) => { const x = Math.min(...ws.map((w) => w[1])), y = Math.min(...ws.map((w) => w[2])); return { x, y, r: Math.max(...ws.map((w) => w[1] + w[3])), b: Math.max(...ws.map((w) => w[2] + w[4])) }; };
+const boxDist = (b) => Math.hypot(Math.max(b.x, 0, -b.r), Math.max(b.y, 0, -b.b));
+// a slot is 63 px on a 1080p screen, with the item's short label in its top-right corner: is this label on the item under the pointer?
+const inSlot = (b, i) => b.r >= -4 && b.r <= i.w * 63 + 3 && b.b <= 8 && b.y >= -i.h * 63 - 6;
+// lines: [[word, x, y, w, h], …] measured from the pointer. Full names win over the short labels in the grid; nearer wins over further
+function matchScan(lines, auto) {
+  const X = scanIndex(), out = [], add = (id, s, ws, c, whole) => { const bx = boxOf(ws), d = boxDist(bx), i = D.items[id]; if (canon(i.s) === c && !inSlot(bx, i)) return; // "Bolts" is a name and a label: a neighbour's label doesn't count
+    if (d <= (c.length < 8 ? 90 : 260)) out.push({ id, s, d, bx, tip: canon(i.s) !== c, rank: s * 10 + Math.min(c.length, 30) / 8 + (whole ? 1 : 0) - d / 45 }); };
+  const runs = [];
+  for (const l of lines) { // text far apart on one line belongs to different things
+    let cur = []; for (const w of l) { const p = cur[cur.length - 1]; if (p && w[1] - (p[1] + p[3]) > Math.max(16, w[4] * 1.6)) { runs.push(cur); cur = []; } cur.push(w); } if (cur.length) runs.push(cur);
+  }
+  const whole = runs.slice();
+  for (const a of runs) for (const b of runs) { const p = boxOf(a), q = boxOf(b), h = p.b - p.y; if (a !== b && q.y > p.y + h * 0.5 && q.y - p.b < h * 0.9 && Math.abs(p.x - q.x) < 14) whole.push([...a, ...b]); } // a long name on two lines
+  for (const ws of whole) {
+    const c = canon(ws.map((w) => w[0]).join("")); if (c.length < 3) continue;
+    const id = X.full.get(c); if (id) { add(id, 1, ws, c, true); continue; }
+    let part = 0;
+    for (let i = 0; i < ws.length; i++) for (let j = ws.length; j > i; j--) { const cc = canon(ws.slice(i, j).map((w) => w[0]).join("")); if (cc.length < 6 || cc.length < c.length * 0.45) break; const k = X.full.get(cc); if (k) { add(k, 0.97, ws.slice(i, j), cc, false); part = 1; break; } }
+    if (part || c.length < 7) continue;
+    const m = closest(c); if (m && m.s >= 0.78 && (m.gap >= 0.04 || m.s > 0.96)) add(m.id, m.s, ws, m.c, true);
+  }
+  out.sort((a, b) => b.rank - a.rank);
+  if (out[0] || auto) return out[0] ? { id: out[0].id, by: "name", box: out[0].tip ? out[0].bx : null } : null;
+  // pressed the key with no name showing: use the label in the top-right corner of the item under the pointer
+  const near = runs.map((ws) => ({ id: X.short.get(canon(ws.map((w) => w[0]).join(""))), b: boxOf(ws) })).filter((x) => x.id && inSlot(x.b, D.items[x.id])).sort((p, q) => boxDist(p.b) - boxDist(q.b));
+  return near[0] ? { id: near[0].id, by: "label" } : null;
+}
+// a round (or a pack of them): which armor it beats, on the same scale as the Ammo tab
+function ammoLines(i) {
+  const a = i.am || D.items[IDX.byName[i.n.toLowerCase().replace(/\s*ammo pack.*$/, "")]]?.am; if (!a || a.at === "grenade" || !(a.pen >= 0)) return [];
+  const all = [1, 2, 3, 4, 5, 6], beats = Math.max(0, ...all.filter((c) => clsLevel(a.pen, c) >= 4)), some = all.find((c) => c > beats && clsLevel(a.pen, c) >= 2), best = beats + (some ? 0.5 : 0);
+  return [{ t: beats >= 6 ? "Beats every armor class" : beats >= 2 ? `Beats class ${beats} armor and below${some ? `, class ${some} sometimes` : ""}` : some >= 2 ? `Weak on armor: class ${some} at best` : "Bad against armor", c: best >= 4.5 ? "#6fbf4a" : best >= 3 ? "#e6c24a" : "#ff7d6b" }, { t: `${a.pen} penetration · ${a.pc > 1 ? `${a.pc} × ${a.dmg}` : a.dmg} damage`, c: "#b6bfd3" }];
+}
+// trades you can make today that beat paying cash: one to get this item, one that uses it
+function tradeLines(id) {
+  const out = [], C = "#8fd0e2", nm = (r) => (r.c > 1 ? `${fmt(r.c)} ` : "") + (D.items[r.id]?.s || "?"), list = (l) => l.slice(0, 3).map(nm).join(" + ") + (l.length > 3 ? ` + ${l.length - 3} more` : "");
+  const open = (D.barters || []).filter((b) => D.items[b.rew.id] && b.req.length && canBuy(b)).filter((b) => b.rew.id === id || b.req.some((r) => r.id === id));
+  const rate = (b) => { let cost = 0; for (const r of b.req) { const p = buyCost(r.id); if (p == null) return null; cost += p * r.c; } const cash = buyCost(b.rew.id); if (cash == null) return null; const save = cash * b.rew.c - cost; return save > 0 && save >= cash * b.rew.c * 0.05 ? { b, save, each: save / b.rew.c } : null; };
+  const good = open.map(rate).filter(Boolean), get = good.filter((x) => x.b.rew.id === id).sort((x, y) => y.each - x.each)[0], use = good.filter((x) => x.b.rew.id !== id && x.save >= 5000).sort((x, y) => y.save - x.save)[0];
+  if (get) out.push({ t: `Cheaper by trade: ${list(get.b.req)} at ${traderName(get.b.t)}${get.b.rew.c > 1 ? ` for ${fmt(get.b.rew.c)}` : ""}, saves ${rub(get.save)}`, c: C });
+  if (use) { const me = use.b.req.find((r) => r.id === id), rest = use.b.req.filter((r) => r !== me); out.push({ t: `Trade ${me.c > 1 ? fmt(me.c) + " of these" : "this"}${rest.length ? " + " + list(rest) : ""} to ${traderName(use.b.t)} for ${nm(use.b.rew)}, saves ${rub(use.save)}`, c: C }); }
+  return out;
+}
+// what to do with it, in as few words as possible
+function scanCard(id) {
+  const i = D.items[id], b = bestSell(i), slots = i.w * i.h, on = openNeeds(id), out = [], GO = "#68c26b", WARN = "#ffab40", DIM = "#b6bfd3";
+  const flea = b && b.w === "Flea", per = b && slots > 1 ? ` · ${rub(b.p / slots)} a slot` : ""; // best place first, then the best trader if that's the flea
+  out.push({ t: !b ? "Nobody buys this" : flea ? `Flea market ${rub(b.p)} after the fee${per}` : `Sell to ${b.w} ${rub(b.p)}${per}`, c: DIM });
+  if (flea && i.ts) out.push({ t: `or ${traderName(i.ts.t)} ${rub(i.ts.p)}`, c: DIM });
+  out.push(...ammoLines(i));
+  const q = on.filter((n) => n.k === "q" && needLeft(n) > 0).sort((x, y) => isActive(y.id) - isActive(x.id) || !!x.any - !!y.any), h = on.filter((n) => n.k === "h").sort((x, y) => x.l - y.l), rows = [];
+  for (const n of q) rows.push({ t: n.any ? `Can go to ${IDX.taskById[n.id].n}${n.fir ? " (found in raid)" : ""}` : `KEEP ${fmt(needLeft(n))} for ${IDX.taskById[n.id].n}${n.fir ? " (found in raid)" : ""}`, c: n.any ? DIM : GO, k: !n.any });
+  let own = haveOf(id); // parts you already have count towards the lowest levels first
+  for (const n of h) { const left = Math.max(0, n.c - own); own = Math.max(0, own - n.c); if (left) rows.push({ t: `KEEP ${fmt(left)} for ${IDX.hideById[n.st]?.n || "hideout"} level ${n.l}${n.fir ? " (found in raid)" : ""}`, c: WARN, k: 1 }); }
+  const keep = rows.some((r) => r.k); rows.sort((x, y) => !!y.k - !!x.k); out.push(...rows.slice(0, 4)); if (rows.length > 4) out.push({ t: `and ${rows.length - 4} more`, c: DIM });
+  if (i.ty.includes("keys")) { const u = keyUses(id); if (u.maps.length) out.push({ t: `Opens a door on ${u.maps.map(mapName).join(", ")}${keysOwned()[id] ? " · you have one" : ""}`, c: DIM }); if (u.quests.length) out.push({ t: `KEEP for ${u.quests[0].n}${u.quests.length > 1 ? ` and ${u.quests.length - 1} more` : ""}`, c: GO }); if (u.quests.length) return { title: i.n, lines: out, keep: true }; }
+  const mateNeeds = squadNeeds(id); out.push(...mateNeeds.slice(0, 3).map((x) => ({ t: squadNeedText(x), c: "#8fb4ff" })));
+  if (!keep) out.push({ t: mateNeeds.length ? "You don't need it yourself" : h.length ? "You have enough for your hideout" : "No quest or hideout needs it", c: DIM });
+  out.push(...tradeLines(id));
+  return { title: i.n, lines: out, keep };
+}
+// Names pop up in the same spot next to the pointer, so after a few reads the helper can look there first. Nothing to go on, or no fixed spot: it reads the whole area
+function scanHint() {
+  const l = LS.get("scanSpots", []); if (l.length < 4) return null;
+  const x = l.map((b) => b[0]), t = Math.min(...l.map((b) => b[1])), b = Math.max(...l.map((y) => y[2])); if (b - t > 90) return null;
+  return [Math.max(...x) - Math.min(...x) > 40 ? -520 : Math.max(-520, Math.min(...x) - 24), Math.max(-190, t - 24), Math.min(150, b + 24)];
+}
+function learnSpot(m, box) {
+  if (!box || m.edge) return; const l = [...LS.get("scanSpots", []), [box.x, box.y, box.b].map(Math.round)].slice(-10), was = String(scanHint()); LS.set("scanSpots", l);
+  const now = scanHint(); if (String(now) !== was) scanSay({ cmd: "hint", at: now });
+}
+const ascii = (o) => JSON.stringify(o).replace(/[\u007f-\uffff]/g, (c) => "\\u" + c.charCodeAt(0).toString(16).padStart(4, "0"));
+const scanSay = (o) => SCN.p?.stdin.write(ascii(o) + "\n").catch(() => {});
+function onScan(m) {
+  if (m.ev === "ready") { SCN.state = "ready"; SCN.why = ""; SCN.tries = 0; if (IDX) scanIndex(); scanSay({ cmd: "hint", at: scanHint() }); scanSay({ cmd: "auto", on: SCN.auto }); }
+  else if (m.ev === "fail") { SCN.state = "failed"; SCN.why = m.why === "nolang" ? "Windows has no text recognition installed. In Windows Settings, open Time & language, then Language & region, and add English (United States)." : m.why; }
+  else if (m.ev === "err") SCN.why = m.why;
+  else if (m.ev === "read" && D && IDX) {
+    SCN.why = "";
+    const hit = matchScan(m.lines, m.auto), text = m.lines.map((l) => l.map((w) => w[0]).join(" "));
+    if (hit || !m.auto || !SCN.last?.hit) SCN.last = { ms: m.ms, wait: m.auto ? m.wait : null, text, hit: hit?.id || null };
+    if (hit) {
+      if (SCN.ov === "granted") scanSay({ cmd: "show", id: m.id, ...scanCard(hit.id) }); else scanSay({ cmd: "found", id: m.id });
+      if (SCN.log[0]?.id !== hit.id) { SCN.log = [{ id: hit.id, t: Date.now() }, ...SCN.log.filter((x) => x.id !== hit.id)].slice(0, 40); LS.set("scanLog", SCN.log); }
+      learnSpot(m, hit.box);
+    } else if (!m.auto && SCN.ov === "granted") scanSay({ cmd: "show", id: m.id, title: "Couldn't read that one", lines: [{ t: "Wait for the item's name to pop up, then try again", c: "#b6bfd3" }] });
+  }
+  scanRedraw();
+}
+function scanRedraw() { if (st.tab === "items" && I.mode === "scan" && D) renderItemList(); }
+async function startScan() {
+  if (!SCN.on || SCN.p || !desktop?.childProcess || (await desktop.os.platform().catch(() => "")) !== "win32" || (await permState()) !== "granted") return;
+  SCN.ov = await desktop.permissions.state("overlay").catch(() => "unavailable");
+  SCN.state = "starting"; SCN.buf = ""; scanRedraw();
+  try {
+    const file = winJoin(await desktop.os.homedir(), DATA_DIR, "scan.ps1");
+    await desktop.fs.mkdir(DIR, { recursive: true }); await desktop.fs.writeFile(DIR + "/scan.ps1", $("#scanPs").textContent.trim().replace(/\r?\n/g, "\r\n") + "\r\n", "utf8");
+    const p = (SCN.p = desktop.childProcess.spawn("powershell.exe", ["-NoLogo", "-NoProfile", "-ExecutionPolicy", "RemoteSigned", "-File", file])); let err = "", over = false;
+    p.stdout.on("data", (c) => { if (SCN.p !== p) return; SCN.buf += c; let n; while ((n = SCN.buf.indexOf("\n")) >= 0) { const l = SCN.buf.slice(0, n).trim(); SCN.buf = SCN.buf.slice(n + 1); if (l[0] !== "{") continue; let m; try { m = JSON.parse(l); } catch { continue; } try { onScan(m); } catch (e) { console.warn("scan", e); } } });
+    p.stderr.on("data", (c) => (err = (err + c).slice(-600)));
+    const end = (e) => { if (over) return; over = true; if (SCN.p !== p) return; SCN.p = null; if (SCN.state !== "failed") { SCN.why = (e && e.message) || err.trim() || "The scanner stopped."; if (SCN.on && SCN.state === "ready" && SCN.tries++ < 3) { SCN.state = "off"; setTimeout(startScan, 2000); } else SCN.state = "failed"; } scanRedraw(); };
+    p.on("error", end); p.on("close", () => end()); p.on("exit", () => setTimeout(end, 300));
+  } catch (e) { SCN.p = null; SCN.state = "failed"; SCN.why = e.message; scanRedraw(); }
+}
+function stopScan() { const p = SCN.p; SCN.p = null; SCN.state = "off"; SCN.why = ""; if (p) p.stdin.write('{"cmd":"quit"}\n').catch(() => {}).then(() => setTimeout(() => p.kill().catch(() => {}), 1500)); }
+function setScan(on) { SCN.on = on; LS.set("scanOn", on); SCN.tries = 0; on ? startScan() : stopScan(); registerKeys(); scanRedraw(); if (st.tab === "settings") renderSettings(); }
+function setScanAuto(on) { SCN.auto = on; LS.set("scanAuto", on); scanSay({ cmd: "auto", on }); scanRedraw(); if (st.tab === "settings") renderSettings(); }
+async function scanHotkey() { if (SCN.state === "ready") return scanSay({ cmd: "scan" }); toast(SCN.state === "starting" ? "The scanner is still starting" : "The scanner isn't running. See Items → Item scanner.", 4000); if (SCN.on && !SCN.p) { SCN.tries = 0; startScan(); } }
+function itemScanHtml() {
+  const says = { off: SCN.on ? "Not running" : "Off", starting: "Starting…", ready: SCN.auto ? "On. Rest the mouse on an item in Tarkov." : `On. Point at an item and press ${miniKeys(st.scanKey)}.`, failed: "Couldn't start" }[SCN.state];
+  const seg = (id, a, b, v) => `<div class="seg" id="${id}"><button data-v="1" aria-pressed="${v}">${a}</button><button data-v="0" aria-pressed="${!v}">${b}</button></div>`;
+  return `<div style="padding:10px 12px;border-bottom:1px solid var(--line);display:grid;gap:8px"><div style="display:flex;gap:8px;align-items:center"><b style="flex:1">${esc(says)}</b>${seg("scOn", "On", "Off", SCN.on)}</div>${SCN.why ? `<div style="color:var(--bad);font-size:13px;overflow-wrap:anywhere">${esc(SCN.why)}</div>` : ""}
+    <div style="display:flex;gap:8px;align-items:center"><span style="flex:1">Scan by itself</span>${seg("scAuto", "On", "Hotkey only", SCN.auto)}</div>
+    ${SCN.on && SCN.ov !== "granted" && desktop?.permissions ? `<div style="font-size:13px">The card over the game needs the overlay permission. Until then, scans only show up here. <button class="btn" id="scOv" style="margin-top:6px">Allow the card</button></div>` : ""}
+    <div class="muted" style="font-size:13px">Tarkov has to be in Borderless. ${esc(miniKeys(st.scanKey))} scans whatever you're pointing at.</div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn" id="scTry"${SCN.state === "ready" ? "" : " disabled"}>Scan in 3 seconds</button>${SCN.state === "failed" ? `<button class="btn pri" id="scRetry">Try again</button>` : ""}</div>
+    ${SCN.last ? `<details id="scRaw"${I.scRaw ? " open" : ""}><summary class="muted" style="cursor:pointer;font-size:13px">What it read last</summary><div style="font-size:13px;margin-top:6px">${SCN.last.hit ? "Matched " + esc(itemN(SCN.last.hit)) : "No item matched"}. Reading took ${fmt(SCN.last.ms)} ms${SCN.last.wait ? `, ${fmt(SCN.last.wait)} ms after the mouse stopped` : ""}.</div><pre style="white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.5 ui-monospace,monospace;margin:4px 0 0;color:var(--dim)">${esc(SCN.last.text.join("\n") || "(no text)")}</pre></details>` : ""}</div>` +
+    (SCN.log.filter((x) => D.items[x.id]).map((x) => { const c = scanCard(x.id); return itemRow(D.items[x.id], undefined, `${c.keep ? '<span class="pill fir">keep</span> ' : ""}${esc((c.lines.find((l) => /^KEEP/.test(l.t)) || c.lines.find((l) => /^(You have enough|No quest)/.test(l.t)) || c.lines[0]).t)}`); }).join("") || `<div class="empty">Items you scan are listed here</div>`);
+}
+function bindScanMode() {
+  const on = (id, fn) => $$(`#${id} button`).forEach((b) => b.addEventListener("click", () => fn(b.dataset.v === "1")));
+  on("scOn", setScan); on("scAuto", setScanAuto);
+  $("#scOv")?.addEventListener("click", async () => { try { if ((await desktop.permissions.state("overlay")) === "denied") await desktop.permissions.manage(); else await desktop.permissions.request(["overlay"]); } catch (e) { toast(e.message, 5000); } SCN.ov = await refreshOvState(); scanRedraw(); });
+  $("#scRetry")?.addEventListener("click", () => { SCN.tries = 0; SCN.state = "off"; startScan(); });
+  $("#scTry")?.addEventListener("click", () => { toast("Point at an item name. Scanning in 3 seconds…", 2800); setTimeout(() => scanSay({ cmd: "scan" }), 3000); });
+  $("#scRaw")?.addEventListener("toggle", (e) => (I.scRaw = e.target.open));
+}
+
 // ---------- flea price history (downloaded per item, cached for an hour) ----------
 const HIST = new Map();
 async function loadHistory(id) {
@@ -3201,6 +3753,7 @@ function renderItemDetail() {
    ${looseHtml(i.id)}
    ${i.buy.length ? `<h3>Buy from traders</h3>${i.buy.map((o) => `<div class="need"><span>${esc(traderName(o.t))} LL${o.ll}${o.q ? ` · after ${esc(IDX.taskById[o.q]?.n || "a quest")}` : ""}${o.lim ? ` · limit ${o.lim}` : ""}</span><span class="num">${canBuy(o) ? '<span class="pill ok">can buy</span> ' : ""}${cur(o.p, o.c)}</span></div>`).join("")}` : ""}
    ${qn.length ? `<h3>Quests that want it</h3>${qn.map((n) => { const t = IDX.taskById[n.id]; return `<div class="need"><span><a href="#" data-q="${esc(n.id)}">${esc(t ? t.n : "Quest")}</a>${isDone(n.id) || (n.oi != null && objDone(n.id, n.oi)) ? ' <span class="pill ok">done</span>' : t && isFailed(t.id) ? ' <span class="pill red">failed</span>' : ""}</span><span>${n.any ? `any ${fmt(n.c)} of ${n.any} items` : `× ${fmt(n.c)}`} ${n.fir ? '<span class="pill fir">FIR</span>' : ""}</span></div>`; }).join("")}` : ""}
+   ${((l) => (l.length ? `<h3>Squad</h3>${l.map((x) => `<div class="need"><span>${esc(x.n)}, ${esc(x.q)}</span><span>× ${fmt(x.left)} ${x.fir ? '<span class="pill fir">FIR</span>' : ""}</span></div>`).join("")}` : ""))(squadNeeds(i.id))}
    ${hn.length ? `<h3>Hideout</h3>${hn.map((n) => `<div class="need"><span>${esc(IDX.hideById[n.st]?.n || "Station")} level ${n.l}${n.l <= (hideBuilt()[n.st] || 0) ? ' <span class="pill ok">built</span>' : ""}</span><span>× ${fmt(n.c)} ${n.fir ? '<span class="pill fir">FIR</span>' : ""}</span></div>`).join("")}` : ""}
    ${usesHtml(i.id)}
    ${noFlea ? "" : `<div id="iHist"></div>`}
@@ -3698,6 +4251,8 @@ function renderSettings() {
     <div class="srow"><div><b>Pin on top of the game</b><p>Keeps the window above Tarkov with no title bar. The window reloads once to switch. ${inApp ? `Overlay permission: <b>${esc(ovState)}</b>.${ovApplied ? ` Windows has it set to: always on top <b>${ovApplied.alwaysOnTop ? "yes" : "no"}</b>, title bar <b>${ovApplied.frame === false ? "off" : "on"}</b>.` : ""}` : ""} ${ovMsg ? `<br><span style="color:var(--ink)">${esc(ovMsg)}</span>` : ""}</p></div>${seg("sPin", [["0", "Off"], ["1", "On"]], st.pinned ? "1" : "0")}</div>
     <div class="srow"><div><b>See-through</b><p>Window background opacity while pinned.</p></div><input type="range" id="sAlpha" min="0.35" max="1" step="0.05" value="${st.alpha}" style="width:160px;accent-color:var(--acc)"${st.pinned ? "" : " disabled"}></div>
     <div class="srow"><div><b>Price check hotkey</b><p>Take a screenshot in game, then press this to price everything in it.</p></div><select class="inp" id="sPriceKey" style="width:80px">${KEYS.map((k) => `<option${k === st.priceKey ? " selected" : ""}>${k}</option>`).join("")}</select></div>
+    <div class="srow"><div><b>Item scanner</b><p>Rest the mouse on an item and a small card says what it sells for and whether a quest or your hideout needs it. It reads the screen on this PC; no picture is saved or sent. More under Items → Item scanner.</p></div>${seg("sScanOn", [["0", "Off"], ["1", "On"]], SCN.on ? "1" : "0")}</div>
+    <div class="srow"><div><b>Scan hotkey</b><p>Scans whatever you're pointing at, straight away.</p></div><select class="inp" id="sScanKey" style="width:80px">${KEYS.map((k) => `<option${k === st.scanKey ? " selected" : ""}>${k}</option>`).join("")}</select></div>
     <div class="srow"><div><b>Click-through hotkey</b><p>While pinned, makes the window ignore the mouse so it can hover over the game. On the mini map, it unlocks it so you can move or zoom it.</p></div><select class="inp" id="sGhost" style="width:80px">${KEYS.map((k) => `<option${k === st.ghostKey ? " selected" : ""}>${k}</option>`).join("")}</select></div>
     <div class="srow"><div><b>Mini map hotkey</b><p>Shrinks Field Kit to a small map in the corner with your spot, the route, the next stop and the raid clock. Press again to hide it. The show / hide hotkey brings back the full app.</p></div><select class="inp" id="sMiniKey" style="width:80px">${KEYS.map((k) => `<option${k === st.miniKey ? " selected" : ""}>${k}</option>`).join("")}</select></div>
     <div class="srow"><div><b>Mini map corner</b><p>Picking one also undoes any spot you dragged it to.</p></div><select class="inp" id="sMiniC" style="width:130px">${[["top_left", "Top left"], ["top_right", "Top right"], ["bottom_left", "Bottom left"], ["bottom_right", "Bottom right"]].map(([v, n]) => `<option value="${v}"${v === LS.get("miniCorner", "top_right") ? " selected" : ""}>${n}</option>`).join("")}</select></div>
@@ -3753,6 +4308,8 @@ function renderSettings() {
   $("#sKey").addEventListener("change", (e) => { st.key = e.target.value; LS.set("key", st.key); registerKeys(); });
   $$("#setBody [data-ll]").forEach((sel) => sel.addEventListener("change", () => { const m = LS.get("ll." + st.mode, {}); const v = +sel.value; if (v) m[sel.dataset.ll] = v; else delete m[sel.dataset.ll]; setExtra("ll." + st.mode, m); playerChanged(); }));
   $("#sPriceKey").addEventListener("change", (e) => { st.priceKey = e.target.value; LS.set("priceKey", st.priceKey); registerKeys(); });
+  segOn("sScanOn", (v) => setScan(v === "1"));
+  $("#sScanKey").addEventListener("change", (e) => { st.scanKey = e.target.value; LS.set("scanKey", st.scanKey); registerKeys(); });
   $("#sGhost").addEventListener("change", (e) => { st.ghostKey = e.target.value; LS.set("ghostKey", st.ghostKey); registerKeys(); });
   $("#sMiniKey").addEventListener("change", (e) => { st.miniKey = e.target.value; LS.set("miniKey", st.miniKey); registerKeys(); });
   $("#sMiniC").addEventListener("change", (e) => { LS.set("miniCorner", e.target.value); LS.set("miniSpot", null); });
@@ -4280,10 +4837,10 @@ async function checkPermBar() {
   if (!desktop?.permissions) return;
   const all = await desktop.permissions.state().catch(() => null);
   if (!all) return;
-  const need = ["full-access", "shortcuts", "menu-bar"].concat(st.pinned ? ["overlay"] : []).concat([RAID.alert, LS.get("scavAlert", "both"), LS.get("saleAlert", "both"), LS.get("insAlert", "both")].includes("both") ? ["notifications"] : []).filter((k) => all[k] === "prompt");
+  const need = ["full-access", "shortcuts", "menu-bar"].concat(st.pinned || SCN.on ? ["overlay"] : []).concat([RAID.alert, LS.get("scavAlert", "both"), LS.get("saleAlert", "both"), LS.get("insAlert", "both")].includes("both") ? ["notifications"] : []).filter((k) => all[k] === "prompt");
   const bar = $("#permbar");
   if (!need.length) { bar.style.display = "none"; return; }
-  const names = { "full-access": "live data & game sync", shortcuts: "the hotkey", "menu-bar": "the tray icon", overlay: "staying on top of the game", notifications: "popups" };
+  const names = { "full-access": "live data & game sync", shortcuts: "the hotkey", "menu-bar": "the tray icon", overlay: "showing things over the game", notifications: "popups" };
   $("#permText").textContent = "Field Kit was updated. Windows needs you to allow " + need.map((k) => names[k]).join(", ").replace(/, ([^,]*)$/, " and $1") + " again.";
   bar.style.display = "flex";
   $("#permAllow").onclick = async () => {
@@ -4301,7 +4858,7 @@ function applyAlpha() { document.documentElement.style.setProperty("--bg-a", st.
 let ovMsg = LS.get("ovMsg", ""), ovState = "unknown", ovApplied = null;
 const wantOpts = (pinned) => (pinned ? { frame: false, ...(LS.get("noTransparent", false) ? {} : { transparent: true }), alwaysOnTop: true, ...(LS.get("miniMin", false) ? { minWidth: 180, minHeight: 200 } : {}) } : { backgroundColor: "#090c14" });
 function setOv(msg, ms = 9000) { ovMsg = msg; LS.set("ovMsg", msg); if (msg) toast(msg, ms); if (st.tab === "settings") renderSettings(); }
-async function refreshOvState() { if (desktop?.permissions) ovState = await desktop.permissions.state("overlay").catch(() => "unavailable"); return ovState; }
+async function refreshOvState() { if (desktop?.permissions) SCN.ov = ovState = await desktop.permissions.state("overlay").catch(() => "unavailable"); return ovState; }
 async function applyWindow() {
   if (!desktop?.window) return;
   await refreshOvState();
@@ -4361,6 +4918,8 @@ async function registerKeys() {
     if (price !== main && price !== ghost && (await desktop.globalShortcut.register(price, priceHotkey))) registered.push(price);
     const mini = st.mods + "+" + st.miniKey;
     if (![main, ghost, price].includes(mini)) { if (await desktop.globalShortcut.register(mini, toggleMini)) registered.push(mini); else toast(mini.replace("Control", "Ctrl") + " is taken by another app; pick another mini map key in Settings", 5000); }
+    const scan = st.mods + "+" + st.scanKey;
+    if (SCN.on && !registered.includes(scan)) { if (await desktop.globalShortcut.register(scan, scanHotkey)) registered.push(scan); else toast(scan.replace("Control", "Ctrl") + " is taken by another app; pick another scan key in Settings", 5000); }
   } catch (e) { console.warn("hotkey", e); }
   updateTray();
 }
@@ -4524,7 +5083,7 @@ async function startDesktop() {
       if (latestLogFolder.mts && latestLogFolder.mts === LOGS.syncedMts) return;
       LOGS.syncedMts = latestLogFolder.mts; syncLogs({ quiet: true });
     }, 60e3);
-    startLive();
+    startLive(); startScan(); SYNC.cfg ||= LS.get("sync", null); if (SYNC.cfg) syncNow();
     if (!M.trT) { M.trT = setInterval(refreshTraders, 10 * 60e3); setTimeout(refreshTraders, 5000); }
     renderSettings();
   } else if (!D) gate(perm === "denied" ? "denied" : perm === "prompt" ? "connect" : "unavail");

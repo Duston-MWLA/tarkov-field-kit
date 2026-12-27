@@ -1,9 +1,9 @@
 {
- "version": "1.4.1",
+ "version": "1.5.0",
  "date": "2026-12-26",
- "notes": "Quests too new for tarkov.dev are remembered and added once they're listed.",
+ "notes": "Item scanner with a card beside whatever you point at, hideout levels read from screenshots, and squad sync with a buddy.",
  "files": {
-  "index.html": "d2f974d572a256ecf5654f30ab9503773fa2e8b3ffb43b75dbe08bb668b179a6",
+  "index.html": "e81d8c5aa95d3adcef06daf9105023565ad8043cdd04c4209f50b69815d98f36",
   "maps/Customs.svg": "7c4713ff1d97fdcc92a8440b8c77ec68672e0f23577c1c4de4d7913fd402f7f0",
   "maps/Factory.svg": "c8e576ca7974e086b78151f9bff532b5a99b2fc4a130b080e5be030236bc07bd",
   "maps/GroundZero.svg": "2a7bc873fa9270ec0bef99476145066ca76d17a05c36753fa93f781f3b970c4a",
