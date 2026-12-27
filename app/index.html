@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Tarkov Field Kit</title>
-<meta name="tfk-version" content="1.9.7">
+<meta name="tfk-version" content="1.9.8">
 <meta name="claude:search" content="Escape from Tarkov companion app for a Windows PC, in midnight blue with red and white accents. Interactive maps with extracts, keys, bosses and loot, a quest tracker that reads the game's logs, a raid planner, ammo chart, live item prices, keys, hideout shopping list, flea sales log, Scav and raid timers, an item scanner that shows a card beside whatever you point at, and squad sync with a buddy. Installs as a desktop app that can sit on top of the game.">
 <script type="application/json" id="claude-artifacts-manifest">{"permissions": ["full-access", "overlay", "shortcuts", "menu-bar", "notifications"]}</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -1460,6 +1460,8 @@ function tcSlim(raw) {
         hb: pr.heavyBleedModifier || 0, acc: pr.accuracyModifier || 0, rec: pr.recoilModifier || 0, at: pr.ammoType,
       };
     }
+    // injectors: [effect, skill, chance, delay, how long, how much, is it a percentage]
+    if (pr && (pr.propertiesType === "ItemPropertiesStim" || (pr.propertiesType === "ItemPropertiesPainkiller" && /injector|syrette/i.test(rec.n)))) rec.st = { cu: pr.cures || [], pk: pr.painkillerDuration || 0, en: pr.energyImpact || 0, hy: pr.hydrationImpact || 0, e: (pr.stimEffects || []).map((x) => [x.type, x.skill || x.skillName || "", x.chance ?? 1, x.delay || 0, x.duration || 0, x.value || 0, x.percent || x.type === "WeightLimit" ? 1 : 0]) };
     if (pr && pr.propertiesType === "ItemPropertiesKey") rec.uses = pr.uses;
     if (pr && pr.propertiesType === "ItemPropertiesWeapon" && pr.caliber) rec.wp = { cal: pr.caliber, rof: pr.fireRate || null };
     items[it.id] = rec;
@@ -1679,7 +1681,7 @@ const st = {
   mini: false, miniKey: LS.get("miniKey", "B"), scanKey: LS.get("scanKey", "S"), miniAuto: LS.get("miniAuto", false),
 };
 st.lay.mate ??= true; st.lay.val ??= true; // buddies' quests, on unless switched off
-const APP = { v: "1.9.7", repo: 1512775409, news: ["<b>Lists read right.</b> In a menu like the ammo you can load, the card is for the row you're pointing at.", "<b>Flea prices you can trust more.</b> The card now shows the price you'll see on the flea, lowest and average, how old it is, and what you'd keep after the fee. Field Kit checks for new prices every couple of minutes, not every 3 hours. Open an item's flea page and Field Kit picks up the real price from your screen for the next few hours.", "<b>Best rounds on a gun's card.</b> Point at a gun and the card lists the three rounds that go through the most armor, with where to get each one. If you can't buy any of those, it adds the best one you can.", "<b>The scanner reads long names.</b> Guns, magazines, rounds and anything else with a caliber in its name now get their card, also when Windows misreads the caliber or the gun is a factory build like the Mescalero, which shows its own price.", "<b>Valuable loose loot on the map.</b> Cyan dots mark spots where bitcoins, LEDX, graphics cards, keycards and the like can spawn. The raid panel lists the closest ones after each position screenshot. Pick what counts as valuable, or switch it off, under Route and layers.", "<b>Survived or died, by itself.</b> Field Kit reads the end screen after a raid and marks how it went. If it misses one, you can still click it here or in the raid history.", "<b>Your buddy on the map.</b> In a raid together, a red arrow shows where his last position screenshot was. You both need 1.9.0 and squad sync.", "<b>Trader levels from a screenshot.</b> Settings, Game, Trader levels. Buying and trade tips then go by your real levels.", "<b>Update notice.</b> Home tells you when a newer Field Kit is out.", "<b>Less to look after.</b> The packing list clears after each PMC raid, and your hotkeys and alert choices are backed up with your progress.", "<b>Fixed:</b> a kill count that isn't finished can't tick the objective, spots ticked by a position screenshot come off if you had to survive and didn't, and the map no longer opens tiny when the photo can't download."] };
+const APP = { v: "1.9.8", repo: 1512775409, news: ["<b>Injectors explained.</b> Point at an injector and the card says what it's good for, what it does and for how long, and the downside.", "<b>Lists read right.</b> In a menu like the ammo you can load, the card is for the row you're pointing at.", "<b>Flea prices you can trust more.</b> The card now shows the price you'll see on the flea, lowest and average, how old it is, and what you'd keep after the fee. Field Kit checks for new prices every couple of minutes, not every 3 hours. Open an item's flea page and Field Kit picks up the real price from your screen for the next few hours.", "<b>Best rounds on a gun's card.</b> Point at a gun and the card lists the three rounds that go through the most armor, with where to get each one. If you can't buy any of those, it adds the best one you can.", "<b>The scanner reads long names.</b> Guns, magazines, rounds and anything else with a caliber in its name now get their card, also when Windows misreads the caliber or the gun is a factory build like the Mescalero, which shows its own price.", "<b>Valuable loose loot on the map.</b> Cyan dots mark spots where bitcoins, LEDX, graphics cards, keycards and the like can spawn. The raid panel lists the closest ones after each position screenshot. Pick what counts as valuable, or switch it off, under Route and layers.", "<b>Survived or died, by itself.</b> Field Kit reads the end screen after a raid and marks how it went. If it misses one, you can still click it here or in the raid history.", "<b>Your buddy on the map.</b> In a raid together, a red arrow shows where his last position screenshot was. You both need 1.9.0 and squad sync.", "<b>Trader levels from a screenshot.</b> Settings, Game, Trader levels. Buying and trade tips then go by your real levels.", "<b>Update notice.</b> Home tells you when a newer Field Kit is out.", "<b>Less to look after.</b> The packing list clears after each PMC raid, and your hotkeys and alert choices are backed up with your progress.", "<b>Fixed:</b> a kill count that isn't finished can't tick the objective, spots ticked by a position screenshot come off if you had to survive and didn't, and the map no longer opens tiny when the photo can't download."] };
 let D = null; // dataset
 let desktop = null;
 let prog = loadProg();
@@ -3985,7 +3987,7 @@ function offBy(w, txt) {
   return Math.min(...row);
 }
 // every word has to be there, both ways: "body armor" alone is not the DRD, and key 115 is not key 114. Codes and numbers must be exact, long words may be a letter or two off
-const wordsFit = (ws, txt) => ws.every((w) => offBy(w.c, txt) <= (w.num || w.c.length < 4 ? 0 : w.c.length < 7 ? 1 : w.c.length < 11 ? 2 : 3));
+const wordsFit = (ws, txt) => ws.every((w) => offBy(w.c, txt) <= (w.num || w.c.length < 5 ? 0 : w.c.length < 7 ? 1 : w.c.length < 11 ? 2 : 3));
 function scanIndex() {
   if (IDX.scan) return IDX.scan; READ.clear();
   const full = new Map(), short = new Map(), list = [], by = new Map();
@@ -4174,6 +4176,35 @@ function tradeLines(id) {
   if (use) { const me = use.b.req.find((r) => r.id === id), rest = use.b.req.filter((r) => r !== me); out.push({ t: `Trade ${me.c > 1 ? fmt(me.c) + " of these" : "this"}${rest.length ? " + " + list(rest) : ""} to ${traderName(use.b.t)} for ${nm(use.b.rew)}, saves ${rub(use.save)}`, c: C }); }
   return out;
 }
+// ---------- injectors: what one is good for, what it does, and what it costs you ----------
+const EFF = { healthrate: ["HP a second", 1], energyrate: ["energy a second", 1], hydrationrate: ["hydration a second", 1], maxstamina: ["max stamina", 1], staminarate: ["stamina recovery", 1], weightlimit: ["weight limit", 1], bodytemperature: ["body temperature", -1], damagemodifier: ["damage taken", -1],
+  handstremor: ["shaky hands", 0], quantumtunnelling: ["tunnel vision", 0], tunneleffect: ["tunnel vision", 0], pain: ["pain", 0], contusion: ["contusion", 0], unknowntoxin: ["poison", 0], zombieinfection: ["infection", 0], frostbitebuff: ["frostbite", 0], removeallbloodlosses: ["stops all bleeding", 2], antidote: ["cures poison", 2], healthregeneration: ["HP a second", 1], energyrecovery: ["energy a second", 1], hydrationrecovery: ["hydration a second", 1] };
+const secs = (n) => (n < 100 ? `${Math.round(n)}\u00a0s` : n % 60 ? `${Math.floor(n / 60)}:${String(Math.round(n % 60)).padStart(2, "0")}` : `${n / 60}\u00a0min`), camel = (t) => String(t).replace(/([a-z])([A-Z])/g, "$1 $2");
+function wrapAt(t, max = 78) { const out = [""]; for (const w of t.split(" ")) { if ((out[out.length - 1] + " " + w).length > max && out[out.length - 1]) out.push("   " + w); else out[out.length - 1] += (out[out.length - 1].trim() ? " " : "") + w; } return out; }
+function stimLines(i) {
+  const q = i.st; if (!q) return []; const GO = "#68c26b", BAD = "#ff9b8f", N = "#d7deee", num = (v) => (v > 0 ? "+" : "\u2212") + String(Math.abs(Math.round(v * 100) / 100));
+  const l = q.e.map(([ty, sk, ch, at, len, v, pct]) => { const k = String(ty).toLowerCase().replace(/[^a-z]/g, ""), e = EFF[k] || (k === "skill" || sk ? null : [camel(ty).toLowerCase(), 1]); const name = sk ? camel(sk) : e?.[0] || "skill", kind = sk || k === "skill" ? 1 : e[1];
+    return { k: sk ? "skill" : k, sk: !!sk, name, ch, at, len: k === "healthrate" && v <= -100 ? 0 : len, v, good: kind === 2 || (kind !== 0 && (kind > 0 ? v > 0 : v < 0)), t: k === "healthrate" && v <= -100 ? "it kills you" : kind === 2 || kind === 0 ? name : `${num(pct ? v * 100 : v)}${pct ? "%" : k === "bodytemperature" ? "\u00b0" : ""} ${name}`, val: v + "|" + pct }; });
+  // same effect on several skills: "+20 Metabolism, Health, Vitality"
+  const say = (g) => { const out = [], by = new Map(); for (const x of g) if (x.sk) { const k = x.val; by.has(k) ? by.get(k).push(x.name) : by.set(k, [x.name]); } for (const x of g) if (!x.sk) out.push(x.t); for (const [k, names] of by) { const [v, p] = k.split("|"); out.push(`${num(+p ? v * 100 : +v)}${+p ? "%" : ""} ${names.join(", ")}`); } return out.join(", "); };
+  const has = (k, f = () => true) => l.find((x) => x.k === k && x.good && f(x)), sk = (...n) => l.some((x) => x.sk && x.good && x.ch >= 1 && n.includes(x.name)), use = [], sure = (x) => x && x.ch >= 1, gain = (k) => l.reduce((a, x) => a + (x.k === k && x.ch >= 1 ? x.v * x.len : 0), 0) > 0; // what it gives back can be more than it gave
+  if (has("removeallbloodlosses") || q.cu.some((c) => /bleed/i.test(c))) use.push("stopping bleeds");
+  { const h = has("healthrate"); if (sure(h)) use.push(`healing, up to ${Math.round(h.v * h.len)} HP`); }
+  if (q.pk || q.cu.some((c) => /^pain$/i.test(c))) use.push(q.pk ? `pain, for ${secs(q.pk)}` : "pain");
+  if (has("antidote")) use.push("curing poison");
+  { const w = has("weightlimit"); if (sure(w)) use.push("carrying more"); }
+  if (sure(has("maxstamina")) || sure(has("staminarate")) || (sk("Endurance") && !use.length)) use.push("running further");
+  if (gain("energyrate") && gain("hydrationrate")) use.push("food and water"); else if (gain("energyrate")) use.push("energy"); else if (gain("hydrationrate")) use.push("hydration");
+  if (has("bodytemperature")) use.push("hiding from thermals"); if (has("damagemodifier")) use.push("taking less damage"); if (!use.length && sk("Perception", "Attention")) use.push("hearing and searching"); if (!use.length && sk("Strength")) use.push("strength"); if (!use.length) { const b = l.filter((x) => x.sk && x.good && x.ch >= 1).slice(-2).map((x) => x.name.toLowerCase()); if (b.length) use.push(`a ${b.join(" and ")} boost`); }
+  if (l.some((x) => x.ch < 1)) use.push("a gamble");
+  const out = []; if (use.length) out.push(...wrapAt("Good for " + use.join("; ")).map((t) => ({ t, c: GO })));
+  const groups = (g) => { const m = new Map(); for (const x of g) { const k = [x.ch, x.at > 10 ? x.at : 0, x.len].join("|"); m.has(k) ? m.get(k).push(x) : m.set(k, [x]); } return [...m].map(([k, g]) => { const [ch, at, len] = k.split("|").map(Number); return { ch, at, len, g }; }).sort((a, b) => a.at - b.at || b.len - a.len); };
+  const line = (x) => { const head = (x.ch < 1 ? `${Math.round(x.ch * 100)}% chance${x.g.length > 1 ? " each" : ""}: ` : "") + say(x.g), once = x.g.every((y) => y.k === "removeallbloodlosses" || y.k === "antidote") && x.len < 2; return head + (once || x.len <= 0 ? "" : ` for ${secs(x.len)}`) + (x.at ? `, after ${secs(x.at)}` : ""); };
+  for (const x of groups(l.filter((x) => x.good))) out.push(...wrapAt(line(x)).map((t) => ({ t, c: N })));
+  if (q.en || q.hy) { const g = [q.en ? `${num(q.en)} energy` : "", q.hy ? `${num(q.hy)} hydration` : ""].filter(Boolean).join(", "); out.push({ t: g + " right away", c: q.en < 0 || q.hy < 0 ? BAD : N }); }
+  const bad = groups(l.filter((x) => !x.good)); if (bad.length) out.push(...wrapAt("Downside: " + bad.map(line).join("; ")).map((t) => ({ t, c: BAD })));
+  return out;
+}
 // what to do with it, in as few words as possible
 function scanCard(id, build) {
   const i = D.items[id], full = D.items[build], b = bestSell(full || i), slots = full ? full.w * full.h : i.w * i.h, on = openNeeds(id), out = [], GO = "#68c26b", WARN = "#ffab40", DIM = "#b6bfd3";
@@ -4183,7 +4214,7 @@ function scanCard(id, build) {
     out.push({ t: sn ? `Flea ${rub(p)}, off your screen ${agoT(sn.t)} ago` : `Flea: ${far ? `lowest ${rub(p)}, average ${rub(x.avg)}` : `about ${rub(p)}`}${x.up ? ` · ${agoT(x.up)} old` : ""}`, c: "#f2f5fa" }, { t: `You'd keep ${rub(b.p)}${sn || !far ? "" : " at the lowest"}${per}`, c: DIM });
   } else out.push({ t: !b ? "Nobody buys this" : `Sell to ${b.w} ${rub(b.p)}${per}`, c: DIM });
   { const x = full || i; if (flea && x.ts) out.push({ t: `or ${traderName(x.ts.t)} ${rub(x.ts.p)}`, c: DIM }); }
-  out.push(...ammoLines(i), ...gunRounds(i));
+  out.push(...ammoLines(i), ...gunRounds(i), ...stimLines(i));
   const q = on.filter((n) => n.k === "q" && needLeft(n) > 0).sort((x, y) => isActive(y.id) - isActive(x.id) || !!x.any - !!y.any), h = on.filter((n) => n.k === "h").sort((x, y) => x.l - y.l), rows = [];
   for (const n of q) rows.push({ t: n.any ? `Can go to ${IDX.taskById[n.id].n}${n.fir ? " (found in raid)" : ""}` : `KEEP ${fmt(needLeft(n))} for ${IDX.taskById[n.id].n}${n.fir ? " (found in raid)" : ""}`, c: n.any ? DIM : GO, k: !n.any });
   let own = haveOf(id); // parts you already have count towards the lowest levels first
@@ -5820,7 +5851,7 @@ async function startDesktop() {
     if (D) { afterProg(); renderSettings(); }
     registerKeys();
     if (!D) refreshData();
-    else if (!(D.v >= 4) || !D.crafts || !Object.values(D.traders).some((t) => t.lv) || !Object.values(D.items).some((i) => i.wp)) refreshData({ quiet: true });
+    else if (!(D.v >= 4) || !D.crafts || !Object.values(D.traders).some((t) => t.lv) || !Object.values(D.items).some((i) => i.wp) || !Object.values(D.items).some((i) => i.st)) refreshData({ quiet: true });
     else if (Date.now() - D.at > 3 * 3600e3 || D.at < PATCH.at) refreshData({ quiet: true });
     else gate(null);
     if (!pollT) pollT = setInterval(() => { if (D && Date.now() - D.at > 3 * 3600e3) refreshData({ quiet: true }); setStatus(); }, 15 * 60e3);

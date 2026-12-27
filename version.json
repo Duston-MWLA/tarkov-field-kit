@@ -1,9 +1,9 @@
 {
- "version": "1.9.7",
+ "version": "1.9.8",
  "date": "2026-12-27",
- "notes": "In a menu, like the ammo you can load, the item card is for the row you're pointing at.",
+ "notes": "Point at an injector and the card says what it's good for, what it does and for how long, and the downside.",
  "files": {
-  "index.html": "927597c8b1b04b3956c600dd64823aabd726badcf943710e456dac39bda2501b",
+  "index.html": "5f3db55eb37f3b58c531bb32661a00f8ec0fedac7328ef2643d844ef4e908aef",
   "maps/Customs.svg": "7c4713ff1d97fdcc92a8440b8c77ec68672e0f23577c1c4de4d7913fd402f7f0",
   "maps/Factory.svg": "c8e576ca7974e086b78151f9bff532b5a99b2fc4a130b080e5be030236bc07bd",
   "maps/GroundZero.svg": "2a7bc873fa9270ec0bef99476145066ca76d17a05c36753fa93f781f3b970c4a",
