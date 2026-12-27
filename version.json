@@ -1,9 +1,9 @@
 {
- "version": "1.6.0",
+ "version": "1.6.1",
  "date": "2026-12-26",
- "notes": "One route for you and your buddy, what he needs to bring, squad status in the top bar, and Settings in sections.",
+ "notes": "Undo: a few seconds to take back an objective you marked done by accident.",
  "files": {
-  "index.html": "4a053c1ebded36881212293bf680650b41c143d7dfe7b1849bf14056daf63f39",
+  "index.html": "a6e4197df596fbd2d19b71cf86ff7b3555632ec6a13c7d37972b8cee2f48e941",
   "maps/Customs.svg": "7c4713ff1d97fdcc92a8440b8c77ec68672e0f23577c1c4de4d7913fd402f7f0",
   "maps/Factory.svg": "c8e576ca7974e086b78151f9bff532b5a99b2fc4a130b080e5be030236bc07bd",
   "maps/GroundZero.svg": "2a7bc873fa9270ec0bef99476145066ca76d17a05c36753fa93f781f3b970c4a",

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Tarkov Field Kit</title>
-<meta name="tfk-version" content="1.6.0">
+<meta name="tfk-version" content="1.6.1">
 <meta name="claude:search" content="Escape from Tarkov companion app for a Windows PC, in midnight blue with red and white accents. Interactive maps with extracts, keys, bosses and loot, a quest tracker that reads the game's logs, a raid planner, ammo chart, live item prices, keys, hideout shopping list, flea sales log, Scav and raid timers, an item scanner that shows a card beside whatever you point at, and squad sync with a buddy. Installs as a desktop app that can sit on top of the game.">
 <script type="application/json" id="claude-artifacts-manifest">{"permissions": ["full-access", "overlay", "shortcuts", "menu-bar", "notifications"]}</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -1545,6 +1545,18 @@ async function readLogo(file) {
 const toastEl = $("#toast");
 let toastT;
 function toast(msg, ms = 2600) { toastEl.textContent = msg; toastEl.style.display = "block"; clearTimeout(toastT); toastT = setTimeout(() => (toastEl.style.display = "none"), ms); }
+// do something to these quests, then offer a few seconds to take it back exactly as it was
+function withUndo(msg, tids, fn) {
+  const mode = st.mode, keep = (k) => tids.map((id) => [id, JSON.stringify(prog[k]?.[id] ?? null)]), was = { obj: keep("obj"), cnt: keep("cnt") }, route = JSON.stringify(LS.get("route", {})), been = JSON.stringify(LS.get("routeBeen", null));
+  fn(); toast(msg, 8000);
+  const b = document.createElement("button"); b.className = "btn"; b.id = "undoBtn"; b.textContent = "Undo"; b.style.cssText = "margin-left:12px;height:30px";
+  b.addEventListener("click", () => {
+    if (st.mode !== mode) { toast("You switched game mode, so that can't be undone here"); return; }
+    for (const k of ["obj", "cnt"]) for (const [id, v] of was[k]) { const x = JSON.parse(v); prog[k] ||= {}; if (x == null) delete prog[k][id]; else prog[k][id] = x; }
+    LS.set("route", JSON.parse(route)); LS.set("routeBeen", JSON.parse(been)); saveProg(); afterProg(); toast("Put back");
+  });
+  toastEl.append(b);
+}
 const httpsOnly = (u) => (typeof u === "string" && u.startsWith("https://") ? u : null);
 
 const MAPCFG = window.TFK_MAPCFG;
@@ -1564,7 +1576,7 @@ const st = {
   mini: false, miniKey: LS.get("miniKey", "B"), scanKey: LS.get("scanKey", "S"), miniAuto: LS.get("miniAuto", false),
 };
 st.lay.mate ??= true; // buddies' quests, on unless switched off
-const APP = { v: "1.6.0", news: ["<b>Routes for you and your buddy.</b> Tick his quests in the Route list and one path covers both of you.", "<b>What he needs to bring</b> shows in the Bring list on the Plan tab.", "<b>Your squad's status</b> sits in the top bar.", "<b>Settings has sections</b> now, instead of one long page.", "Quests and Items open where you left off."] };
+const APP = { v: "1.6.1", news: ["<b>Undo.</b> Mark an objective done by accident and you get a few seconds to take it back.", "<b>Routes for you and your buddy.</b> Tick his quests in the Route list and one path covers both of you.", "<b>What he needs to bring</b> shows in the Bring list on the Plan tab.", "<b>Your squad's status</b> sits in the top bar.", "<b>Settings has sections</b> now, instead of one long page.", "Quests and Items open where you left off."] };
 let D = null; // dataset
 let desktop = null;
 let prog = loadProg();
@@ -2080,7 +2092,7 @@ async function buildMap() {
     el && el.querySelectorAll("[data-rq]").forEach((b) => { b.textContent = inRoute(b.dataset.rq) ? "Off route" : "Route"; b.addEventListener("click", () => { M.map && M.map.closePopup(); routeToggle(b.dataset.rq); }); });
     el && el.querySelectorAll("[data-rh]").forEach((b) => { b.textContent = routePlan().mids.includes(b.dataset.rh) ? "Off route" : "Route"; b.addEventListener("click", () => { M.map && M.map.closePopup(); routeToggleHis(b.dataset.rh); }); });
     el && el.querySelectorAll("[data-oitem]").forEach((b) => b.addEventListener("click", () => openItem(b.dataset.oitem)));
-    el && el.querySelectorAll("[data-od]").forEach((b) => b.addEventListener("click", () => { const [tid, oi] = b.dataset.od.split("|"); setObj(tid, +oi, true); M.map && M.map.closePopup(); afterProg(); toast("Objective marked done"); }));
+    el && el.querySelectorAll("[data-od]").forEach((b) => b.addEventListener("click", () => { const [tid, oi] = b.dataset.od.split("|"); M.map && M.map.closePopup(); withUndo("Objective marked done", [tid], () => { setObj(tid, +oi, true); afterProg(); }); }));
   });
 }
 function prettySwitch(n) { return String(n || "Switch").replace(/^switch_?/i, "").replace(/_/g, " ").replace(/\s+/g, " ").trim().slice(0, 60) || "Switch"; }
@@ -3014,7 +3026,7 @@ function renderPlan() {
   ${squadHtml(m)}
   <div class="sgrp"><label class="lrow" style="padding:0"><input type="checkbox" id="planAvail" ${PLAN.showAvail ? "checked" : ""}> Also show quests I could pick up for this map</label>${avail.map((t) => `<div class="lrow" style="cursor:default"><span class="dot av" style="flex:none"></span><span style="flex:1">${esc(t.n)} <span class="muted">· ${esc(traderName(t.tr))}</span></span><button class="btn" data-ptrack="${esc(t.id)}" style="height:28px">Track</button></div>`).join("")}</div>`;
   $$("#planBody [data-pm]").forEach((b) => b.addEventListener("click", () => { PLAN.map = b.dataset.pm; LS.set("planMap", PLAN.map); renderPlan(); }));
-  $$("#planBody .ocb").forEach((cb) => cb.addEventListener("change", () => { setObj(cb.dataset.pt, +cb.dataset.oi, cb.checked); afterProg(); }));
+  $$("#planBody .ocb").forEach((cb) => cb.addEventListener("change", () => { const go = () => { setObj(cb.dataset.pt, +cb.dataset.oi, cb.checked); afterProg(); }; cb.checked ? withUndo("Objective marked done", [cb.dataset.pt], go) : go(); }));
   $$("#planBody [data-bring]").forEach((cb) => cb.addEventListener("change", () => { const c = LS.get("planChk", {}); if (cb.checked) c[m + cb.dataset.bring] = 1; else delete c[m + cb.dataset.bring]; LS.set("planChk", c); }));
   $$("#planBody [data-q]").forEach((b) => b.addEventListener("click", () => openQuest(b.dataset.q)));
   $$("#planBody [data-ptrack]").forEach((b) => b.addEventListener("click", () => { prog.active[b.dataset.ptrack] = 1; saveProg(); afterProg(); }));
@@ -4264,10 +4276,10 @@ function renderRoute() {
   $("#rtOut")?.addEventListener("click", () => { goFloor([r.exit.p]); M.map.flyTo(pos(r.exit.p), Math.max(M.map.getZoom(), 3.5), { duration: 0.6 }); });
   $$("[data-rback]", box).forEach((b) => b.addEventListener("click", () => routeBack(b.dataset.rback)));
   $("#rtDone")?.addEventListener("click", () => {
-    const own = s.goals.filter((x) => !x.who || x.mine), theirs = s.goals.filter((x) => x.who && !x.mine); for (const x of own) setObj(x.t.id, x.oi, true);
+    const own = s.goals.filter((x) => !x.who || x.mine), theirs = s.goals.filter((x) => x.who && !x.mine); withUndo(own.length ? "Stop marked done" : "Stop skipped", own.map((x) => x.t.id), () => { for (const x of own) setObj(x.t.id, x.oi, true);
     if (theirs.length && inRaid()) { const been = routeBeen(); for (const x of theirs) been.hit[x.k] = { n: stopName(x), at: x.pts.map(spotKey), many: false, t: Date.now() }; LS.set("routeBeen", been); } // his quest is his to finish: this only clears it off your route
     else if (theirs.length) { const p = routePlan(); setRoutePlan({ ...p, skip: [...p.skip, ...theirs.map((x) => x.k)] }); }
-    own.length ? afterProg() : runRoute();
+    own.length ? afterProg() : runRoute(); });
   });
 }
 function clearRoute() { setRoutePlan(null); Object.assign(ROUTE, { start: null, picking: false, r: null, state: "" }); ROUTE.run++; $("#map").style.cursor = ""; drawRoute(); renderRoute(); renderLiveChip(); }
