@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Tarkov Field Kit</title>
-<meta name="tfk-version" content="1.7.1">
+<meta name="tfk-version" content="1.8.0">
 <meta name="claude:search" content="Escape from Tarkov companion app for a Windows PC, in midnight blue with red and white accents. Interactive maps with extracts, keys, bosses and loot, a quest tracker that reads the game's logs, a raid planner, ammo chart, live item prices, keys, hideout shopping list, flea sales log, Scav and raid timers, an item scanner that shows a card beside whatever you point at, and squad sync with a buddy. Installs as a desktop app that can sit on top of the game.">
 <script type="application/json" id="claude-artifacts-manifest">{"permissions": ["full-access", "overlay", "shortcuts", "menu-bar", "notifications"]}</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -1009,7 +1009,7 @@ body.mini .ledge,body.mini .rfoldb{display:none!important}
 <body>
 <script type="text/plain" id="scanPs">
 # Field Kit item scanner. Looks at the pixels around the mouse pointer, reads the text with Windows' own
-# text recognition, and shows a small card. Pictures stay in memory: nothing is saved or sent anywhere.
+# text recognition, and shows a small card. In a raid it also reads the pop-ups in the bottom right corner. Pictures stay in memory: nothing is saved or sent anywhere.
 # It never opens, reads or changes the game's process.
 $ErrorActionPreference = 'Stop'
 try {
@@ -1066,9 +1066,51 @@ public static class TfkWin {
     StringBuilder a = new StringBuilder(256), b = new StringBuilder(256); GetClassName(h, a, 256); GetWindowText(h, b, 256);
     return a.ToString() == "UnityWndClass" && b.ToString().IndexOf("Tarkov", StringComparison.OrdinalIgnoreCase) >= 0;
   }
+  [StructLayout(LayoutKind.Sequential)] struct RC { public int l, t, r, b; }
+  [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr h, out RC r);
+  [DllImport("user32.dll")] static extern bool ClientToScreen(IntPtr h, ref PT p);
+  // where the game's picture is on screen: not always the whole screen (two games side by side)
+  public static Rectangle Game() {
+    IntPtr h = GetForegroundWindow(); RC r; PT p = new PT();
+    if (!GetClientRect(h, out r) || !ClientToScreen(h, ref p)) return Rectangle.Empty;
+    return new Rectangle(p.x, p.y, r.r - r.l, r.b - r.t);
+  }
+  // Is there new text in this corner? Text is thin bright strokes that stay put while the world behind them moves, so this
+  // compares two looks a moment apart. It costs next to nothing, and the real reading only happens when it says yes
+  static bool[] was, read; static int wasW, wasH;
+  public static bool NewText(int[] px, int w, int h, double u) {
+    int d = Math.Max(2, (int)Math.Round(3 * u)), cw = Math.Max(8, (int)(32 * u)), ch = Math.Max(4, (int)(16 * u)), need = (int)(10 * u * u);
+    bool[] ink = new bool[w * h];
+    for (int y = 0; y < h; y++) {
+      int o = y * w;
+      for (int x = d; x < w - d; x++) { int v = Lum(px[o + x]); ink[o + x] = v >= 130 && v - Math.Max(Lum(px[o + x - d]), Lum(px[o + x + d])) >= 40; }
+    }
+    if (was == null || wasW != w || wasH != h) { was = ink; read = new bool[w * h]; wasW = w; wasH = h; return false; }
+    int fresh = 0;
+    for (int cy = 0; cy + ch <= h; cy += ch) for (int cx = 0; cx + cw <= w; cx += cw) {
+      int all = 0, still = 0, known = 0;
+      for (int y = cy; y < cy + ch; y++) for (int i = y * w + cx, z = i + cw; i < z; i++) if (ink[i]) { all++; if (was[i]) { still++; if (read[i]) known++; } }
+      bool text = still >= need && still >= all * 0.65;
+      if (text && known < still * 0.6) fresh++;
+      if (!text) for (int y = cy; y < cy + ch; y++) for (int i = y * w + cx, z = i + cw; i < z; i++) read[i] = false;
+    }
+    bool go = fresh >= 5;
+    if (go) for (int i = 0; i < ink.Length; i++) if (ink[i] && was[i]) read[i] = true;
+    was = ink; return go;
+  }
+  static int Lum(int c) { return Math.Max(c >> 16 & 255, Math.Max(c >> 8 & 255, c & 255)); }
+  public static bool NewText(Rectangle r, double u) {
+    int[] px = new int[r.Width * r.Height];
+    using (Bitmap b = new Bitmap(r.Width, r.Height, PixelFormat.Format32bppArgb)) {
+      using (Graphics g = Graphics.FromImage(b)) g.CopyFromScreen(r.Location, Point.Empty, r.Size);
+      BitmapData d = b.LockBits(new Rectangle(0, 0, b.Width, b.Height), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
+      try { for (int y = 0; y < b.Height; y++) Marshal.Copy(new IntPtr(d.Scan0.ToInt64() + (long)y * d.Stride), px, y * b.Width, b.Width); } finally { b.UnlockBits(d); }
+    }
+    return NewText(px, r.Width, r.Height, u);
+  }
   // a picture of one part of the screen, enlarged, as dark text on light: easier to read than the game's grey on black
   // with skip on, gives back nothing when that part of the screen looks the same as the last time it was read
-  static ulong[] seen = new ulong[2];
+  static ulong[] seen = new ulong[3];
   static ulong Sum(Bitmap b) {
     BitmapData d = b.LockBits(new Rectangle(0, 0, b.Width, b.Height), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb); ulong h = 1469598103934665603UL;
     try { int[] row = new int[b.Width]; for (int y = 0; y < b.Height; y += 2) { Marshal.Copy(new IntPtr(d.Scan0.ToInt64() + (long)y * d.Stride), row, 0, row.Length); for (int x = y / 2 % 2; x < row.Length; x += 2) h = unchecked((h ^ (uint)(row[x] & 0xF8F8F8)) * 1099511628211UL); } }
@@ -1150,6 +1192,40 @@ if (-not $engine) { [TfkIo]::Say('{"ev":"fail","why":"nolang"}'); exit 3 }
 $maxDim = [int][Windows.Media.Ocr.OcrEngine]::MaxImageDimension
 $inv = [System.Globalization.CultureInfo]::InvariantCulture
 
+function Read-Pic($ms) {
+  try {
+    $ras = [System.IO.WindowsRuntimeStreamExtensions]::AsRandomAccessStream($ms)
+    $dec = Wait-Op ([Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync($ras)) ([Windows.Graphics.Imaging.BitmapDecoder])
+    $bmp = Wait-Op ($dec.GetSoftwareBitmapAsync()) ([Windows.Graphics.Imaging.SoftwareBitmap])
+    $res = Wait-Op ($engine.RecognizeAsync($bmp)) ([Windows.Media.Ocr.OcrResult])
+    $bmp.Dispose()
+    $res
+  } finally { $ms.Dispose() }
+}
+
+# the pop-ups in the bottom right corner of the game ("pop"), or the big words after a raid ("end")
+# with $again it reads without checking for new text first. Gives back true when it found something to read
+function Read-Game([string]$kind, [bool]$again) {
+  $g = [TfkWin]::Game(); if ($g.Height -lt 300) { return $false }
+  $u = $g.Height / 1080.0
+  if ($kind -eq 'pop') {
+    $w = [int][Math]::Min(720 * $u, $g.Width * 0.6); $h = [int](480 * $u)
+    $r = [System.Drawing.Rectangle]::new($g.Right - $w, $g.Bottom - $h, $w, $h)
+    if (-not ([TfkWin]::NewText($r, $u) -or $again)) { return $false }
+    $k = [Math]::Max(1.0, 2160.0 / $g.Height)
+  } else {
+    $r = [System.Drawing.Rectangle]::new($g.X, $g.Y, $g.Width, [int]($g.Height * 0.7))
+    $k = 1.0
+  }
+  $k = [Math]::Min($k, $maxDim / [double][Math]::Max($r.Width, $r.Height))
+  $ms = [TfkWin]::Grab($r, $k, 2, $kind -eq 'end')
+  if (-not $ms) { return $false }
+  $res = Read-Pic $ms
+  $ls = foreach ($l in $res.Lines) { [TfkIo]::Q($l.Text) }
+  if ($ls) { [TfkIo]::Say('{"ev":"' + $kind + '","lines":[' + (@($ls) -join ',') + ']}') }
+  return $true
+}
+
 # $hint: where names have been showing up, in 1080p pixels from the pointer (left, top, bottom). Reading only that strip is several times quicker
 $hint = $null
 function Read-Around([int]$x, [int]$y, [int]$id, [bool]$auto, [bool]$strip) {
@@ -1165,13 +1241,7 @@ function Read-Around([int]$x, [int]$y, [int]$id, [bool]$auto, [bool]$strip) {
   $sw = [System.Diagnostics.Stopwatch]::StartNew()
   $ms = [TfkWin]::Grab($r, $k, [int]$strip, $auto)
   if (-not $ms) { return $false }
-  try {
-    $ras = [System.IO.WindowsRuntimeStreamExtensions]::AsRandomAccessStream($ms)
-    $dec = Wait-Op ([Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync($ras)) ([Windows.Graphics.Imaging.BitmapDecoder])
-    $bmp = Wait-Op ($dec.GetSoftwareBitmapAsync()) ([Windows.Graphics.Imaging.SoftwareBitmap])
-    $res = Wait-Op ($engine.RecognizeAsync($bmp)) ([Windows.Media.Ocr.OcrResult])
-    $bmp.Dispose()
-  } finally { $ms.Dispose() }
+  $res = Read-Pic $ms
   # word boxes in 1080p-sized pixels, measured from the pointer
   $ls = foreach ($l in $res.Lines) {
     $ws = foreach ($w in $l.Words) {
@@ -1187,6 +1257,7 @@ function Read-Around([int]$x, [int]$y, [int]$id, [bool]$auto, [bool]$strip) {
 $card = New-Object TfkCard
 $auto = $false; $id = 0; $tries = 0; $found = $false; $ax = -9999; $ay = -9999; $hideAt = [DateTime]::MaxValue
 $rest = [System.Diagnostics.Stopwatch]::StartNew(); $looks = 0; $next = 90
+$watch = $false; $ends = $false; $clock = [System.Diagnostics.Stopwatch]::StartNew(); $popAt = 0; $endAt = 0; $second = [long]::MaxValue
 [TfkIo]::Say('{"ev":"ready","lang":' + [TfkIo]::Q($engine.RecognizerLanguage.LanguageTag) + '}')
 } catch {
   $m = $_.Exception.Message; try { [TfkIo]::Say('{"ev":"fail","why":' + [TfkIo]::Q($m) + '}') } catch { [Console]::Error.WriteLine($m) }
@@ -1205,6 +1276,7 @@ while (-not [TfkIo]::Closed) {
       if ($c.cmd -eq 'quit') { $card.Dispose(); exit 0 }
       elseif ($c.cmd -eq 'auto') { $auto = [bool]$c.on; $tries = 0; $looks = 0; $next = 90; [TfkWin]::Forget() }
       elseif ($c.cmd -eq 'hint') { $hint = if ($c.at) { [int[]]@($c.at) } else { $null } }
+      elseif ($c.cmd -eq 'watch') { $watch = [bool]$c.on; $ends = [bool]$c.ends }
       elseif ($c.cmd -eq 'scan') { if ($card.Visible) { $card.Hide(); [System.Windows.Forms.Application]::DoEvents(); [System.Threading.Thread]::Sleep(40) }; $tries = 99; $null = Read-Around $p[0] $p[1] $id $false $false }
       elseif ($c.cmd -eq 'found' -and $c.id -eq $id) { $found = $true }
       elseif ($c.cmd -eq 'show' -and $c.id -eq $id) {
@@ -1217,6 +1289,17 @@ while (-not [TfkIo]::Closed) {
       $looks++; if (Read-Around $p[0] $p[1] $id $true ($looks % 3 -ne 0)) { $tries++ }
       $next = $rest.ElapsedMilliseconds + 60 + 40 * $tries
     }
+    # in a raid: pop-ups while you play (no mouse pointer on screen), and how it ended once there is one
+    if ($watch -and $p[2] -eq 0 -and $clock.ElapsedMilliseconds -ge $popAt) { 
+      $popAt = $clock.ElapsedMilliseconds + 250
+      # a pop-up fades in, so the first reading can be poor: read it once more a moment later
+      if ([TfkWin]::GameInFront()) {
+        $two = $clock.ElapsedMilliseconds -ge $second
+        if ($two) { $second = [long]::MaxValue }
+        if ((Read-Game 'pop' $two) -and -not $two) { $second = $clock.ElapsedMilliseconds + 600 }
+      }
+    }
+    if ($ends -and $p[2] -eq 1 -and $clock.ElapsedMilliseconds -ge $endAt) { $endAt = $clock.ElapsedMilliseconds + 1200; if ([TfkWin]::GameInFront()) { $null = Read-Game 'end' $false } }
   } catch { [TfkIo]::Say('{"ev":"err","why":' + [TfkIo]::Q($_.Exception.Message) + '}') }
   [System.Threading.Thread]::Sleep(15)
 }
@@ -1576,7 +1659,7 @@ const st = {
   mini: false, miniKey: LS.get("miniKey", "B"), scanKey: LS.get("scanKey", "S"), miniAuto: LS.get("miniAuto", false),
 };
 st.lay.mate ??= true; // buddies' quests, on unless switched off
-const APP = { v: "1.7.1", news: ["<b>Failed quests start clean.</b> Fail a quest and its ticked objectives and counts are cleared, so every spot is back on the map when you restart it.", "<b>Keys on hover.</b> Point at a key and the card says where its door is. The door gets a gold pin on your map.", "<b>Kappa checker</b> under Items. It shows which Collector items you still need, and can tick them off from a screenshot of your streamer item case."] };
+const APP = { v: "1.8.0", news: ["<b>Objectives tick themselves.</b> When the game's pop-up in the bottom right corner says an objective is done, Field Kit ticks it. If a quest needs you to get out alive and you don't, the tick comes off again. It's new, so check Settings, Game if one gets missed.", "<b>Failed quests start clean.</b> Fail a quest and its ticked objectives and counts are cleared, so every spot is back on the map when you restart it.", "<b>Keys on hover.</b> Point at a key and the card says where its door is. The door gets a gold pin on your map.", "<b>Kappa checker</b> under Items. It shows which Collector items you still need, and can tick them off from a screenshot of your streamer item case."] };
 let D = null; // dataset
 let desktop = null;
 let prog = loadProg();
@@ -2620,7 +2703,7 @@ function recordRaids(list) {
     setExtra(key, all.sort((a, b) => a.j - b.j).slice(-1500)); if (mode === st.mode) homeChanged();
   }
 }
-function setRaid(k, v) { const key = "raids." + st.mode, all = LS.get(key, []), r = all.find((x) => x.k === k); if (!r) return; if (r.r === v) delete r.r; else r.r = v; setExtra(key, all); renderHome(); }
+function setRaid(k, v) { const key = "raids." + st.mode, all = LS.get(key, []), r = all.find((x) => x.k === k); if (!r) return; if (r.r !== v) settle(v === "s", (h) => tsMs(h.raid) === r.t); if (r.r === v) delete r.r; else r.r = v; setExtra(key, all); renderHome(); }
 // sessions Field Kit hasn't read yet: everything the first time, then only what was played while it was closed
 async function raidSync() {
   if (!D || !desktop?.fs || !desktop?.childProcess || raidSync.busy) return; raidSync.busy = true;
@@ -2800,10 +2883,11 @@ function renderHome() {
     ((l) => (l.length ? `<button class="hr" data-hi="kappa"><span>Collector items</span><b class="num">${l.filter((x) => x.has).length} of ${l.length}</b></button>` : ""))(kapRows()) + [["ac", "Tracked", ac], ["av", "Ready to pick up", av], ["dn", "Finished", dn]].map(([v, l, n]) => `<button class="hr" data-hq="${v}"><span>${l}</span><b class="num">${fmt(n)}</b></button>`).join("") + `</section>`;
   const szn = st.mode === "regular" && LOGS.pvpFrom === "season", news = LS.get("seenPatch", "") === PATCH.v ? "" : `<section class="hcard new14"><header><h2>New in patch 1.4</h2><button class="lnk" id="hNews">Got it</button></header><ul>${(szn ? ["<b>No insurance</b> from traders this season, unless you have the Peacekeeper's Insurance modifier.", "<b>Flea opens after Peacekeeper's global task</b>, and everything on it sells in euros.", "<b>Extract rules changed</b> on Ground Zero, Interchange, Customs, Woods, Shoreline, Lighthouse and Streets. Some open late, are solo only, or belong to UNTAR.", "<b>Vehicle extracts cost euros</b> and no longer raise Fence reputation."] : []).concat(["<b>End of the Line</b> is the new bunker map, with the boss Povodyr. To start its task line, reach loyalty level 2 with Jaeger and contact the port garrison by intercom in the Tour story chapter.", "<b>Peacekeeper takes euros now</b>, with some offers still in dollars.", "<b>Groups are 4 players at most.</b>", "<b>Battle Pass documents</b> count in PvE and PvP alike, with one daily limit shared between them."]).map((x) => `<li>${x}</li>`).join("")}</ul></section>`;
   const fresh = LS.get("seenApp", "") === APP.v ? "" : `<section class="hcard new14"><header><h2>New in Field Kit ${APP.v}</h2><button class="lnk" id="hApp">Got it</button></header><ul>${APP.news.map((x) => `<li>${x}</li>`).join("")}</ul></section>`;
-  $("#homeBody").innerHTML = hero + `<div class="hgrid">${fresh}${news}${timers}${raidCard()}${insCard()}${flea}${hide}${qc}</div><div class="crew">${logoImg() || SHIELD}</div>`;
+  $("#homeBody").innerHTML = hero + `<div class="hgrid">${holdCard()}${fresh}${news}${timers}${raidCard()}${insCard()}${flea}${hide}${qc}</div><div class="crew">${logoImg() || SHIELD}</div>`;
   if (nn) engrave(nn);
   const toItems = (m) => { I.mode = m; showTab("items"); renderItemModes(); renderItemList(); $("#isplit").classList.remove("showd"); };
   const on = (sel, fn) => $$("#homeBody " + sel).forEach((b) => b.addEventListener("click", () => fn(b)));
+  on("[data-out]", (b) => { settle(b.dataset.out === "1", (h) => h.asked); renderHome(); });
   on("#hApp", () => { LS.set("seenApp", APP.v); renderHome(); });
   on("#hNews", () => { LS.set("seenPatch", PATCH.v); renderHome(); });
   on("[data-hgo]", (b) => { if (b.dataset.hgo === "plan") { PLAN.map = nn; LS.set("planMap", nn); dirtyTabs.add("plan"); showTab("plan"); } else { const change = st.map !== nn || st.focusQuest; st.focusQuest = null; if (change) { st.map = nn; LS.set("map", nn); st.floor = null; renderMapPick(); } showTab("map"); if (change) buildMap(); } });
@@ -3662,6 +3746,78 @@ function bindKappa() {
   $$("#iList [data-kap]").forEach((c) => c.addEventListener("change", () => { setKap([c.dataset.kap], c.checked); renderItemList(); if (I.sel) renderItemDetail(); }));
 }
 
+// ============================== OBJECTIVES THAT TICK THEMSELVES (the scanner's helper reads the game's pop-ups in the bottom right corner) ==============================
+// log: what the pop-ups said, so a miss can be looked into. hold: ticks that only count once you're out of the raid alive
+const AT = { on: LS.get("autoTick", true), log: LS.get("popLog", []), hold: LS.get("popHold", []), said: "" };
+function tellWatch() { // called every few seconds, so only when something changed
+  const raid = AT.on && inRaid(), w = JSON.stringify({ cmd: "watch", on: raid, ends: raid && AT.hold.some((h) => h.raid === RAID.start) });
+  if (w !== AT.said && SCN.state === "ready") { AT.said = w; scanSay(JSON.parse(w)); }
+}
+function setAutoTick(on) { AT.on = on; LS.set("autoTick", on); SCN.tries = 0; if (on) startScan(); else if (!SCN.on) stopScan(); tellWatch(); renderSettings(); }
+const saveHold = () => { LS.set("popHold", AT.hold); tellWatch(); };
+// objectives done in a raid on this map, on the quests you're doing. Ticked ones too: the same pop-up gets read twice, and it mustn't land on the next one like it
+function openObjs(nn) {
+  const keys = new Set([nn, cfgKey(nn)]), out = [];
+  for (const t of D.tasks) if (isActive(t.id)) t.obj.forEach((o, oi) => { if (!/^(giveItem|extract|traderLevel|traderStanding|skill|taskStatus|buildWeapon|playerLevel|hideoutStation)$/.test(o.t) && ((!o.m.length && !o.pts.length) || o.m.some((m) => keys.has(m)) || o.pts.some((q) => keys.has(q.m)))) out.push({ t, o, oi, w: wordsOf(o.d), done: objDone(t.id, oi) }); });
+  return out;
+}
+const wordNear = (a, b) => a.c === b.c || (!a.num && !b.num && a.c.length > 4 && Math.abs(a.c.length - b.c.length) < 3 && Math.max(offBy(a.c, b.c), offBy(b.c, a.c)) <= (a.c.length < 8 ? 1 : 2));
+// which objective is this pop-up about? Only ever an answer when there's no doubt
+function matchPop(lines, nn) {
+  const text = lines.join(" "), tw = wordsOf(text), c = canon(text), all = openObjs(nn), has = (w) => tw.some((x) => wordNear(w, x));
+  if (/\bfail/i.test(text)) return { why: "It says something failed" };
+  const part = text.match(/(\d+)\s*\/\s*(\d+)/); if (part && +part[1] < +part[2]) return { why: "Not finished yet" };
+  // the objective's own words. Two that read alike: the one with more of its words there, or no answer if they tie
+  const got = all.filter((x) => x.w.length > 2).map((x) => { const miss = x.w.filter((w) => !has(w)); let run = 0; while (run < x.w.length && has(x.w[run])) run++; return { ...x, miss: miss.length, run, ok: miss.length / x.w.length <= 0.15, cut: miss.length / x.w.length > 0.15 && /(\.\.\.|\u2026)/.test(text) && run >= 5 }; });
+  const alike = (a, b) => a.w.filter((w) => b.w.some((v) => wordNear(w, v))).length >= 0.6 * Math.min(a.w.length, b.w.length), full = got.filter((x) => x.ok || x.cut), best = full.filter((x) => (x.cut ? !got.some((y) => y !== x && alike(x, y) && y.run >= x.run) : true)).filter((x) => x.cut || !full.some((y) => y !== x && y.ok && alike(x, y) && (y.miss < x.miss || (y.miss === x.miss && !(c.includes(canon(x.t.n)) && !c.includes(canon(y.t.n)))))));
+  const hit = best.filter((x) => !x.done), own = new Set(best.flatMap((x) => x.w.map((w) => w.c)));
+  if (best.length && !hit.length) return { why: "" }; // ticked already
+  if (hit.length) return tw.some((w) => /^(new|recelved|started|added|updated)$/.test(w.c) && !own.has(w.c)) ? { why: "It's about a new objective" } : { hit };
+  if (full.length) return { why: "It could be more than one objective" };
+  // only the quest's name and that something on it is done: fine if there's just one thing left to do here
+  if (!/complet|finish|\bdone\b|accomplish|fulfil/i.test(text)) return { why: "" };
+  const named = [...new Set(all.map((x) => x.t))].filter((t) => { const n = canon(t.n); return n.length > 4 && offBy(n, c) <= Math.floor(n.length / 9); }), q = named.filter((t) => !named.some((v) => v !== t && canon(v.n).includes(canon(t.n))));
+  if (q.length !== 1) return { why: q.length ? "It could be more than one quest" : "" };
+  if (AT.just?.id === q[0].id && Date.now() - AT.just.t < 20e3) return { why: "" }; // the same pop-up again
+  const left = all.filter((x) => x.t === q[0] && !x.done); return left.length === 1 ? { hit: left } : { why: `${q[0].n} has ${left.length} objectives left on this map, and it doesn't say which` };
+}
+function onPop(lines) {
+  if (!AT.on || !inRaid() || !lastRaid) return;
+  const l = lines.map((x) => x.trim()).filter((x) => (x.match(/[a-z]{3,}/gi) || []).length); if (l.join(" ").split(/\s+/).filter((w) => /[a-z]{3,}/i.test(w)).length < 2) return;
+  const r = matchPop(l, lastRaid.nn), said = l.join(" / ").slice(0, 300), did = r.hit ? "Ticked: " + r.hit.map((x) => x.o.d).join("; ") : r.why;
+  if (AT.log[0]?.s !== said || (did && AT.log[0].d !== did)) { AT.log = [{ t: Date.now(), s: said, d: did || "" }, ...AT.log].slice(0, 60); LS.set("popLog", AT.log); }
+  if (!r.hit) return;
+  AT.just = { id: r.hit[0].t.id, t: Date.now() };
+  withUndo("Done: " + r.hit[0].o.d + (r.hit.length > 1 ? ` (+${r.hit.length - 1} more)` : ""), r.hit.map((x) => x.t.id), () => { for (const x of r.hit) setObj(x.t.id, x.oi, true); saveProg(); afterProg(); });
+  // needs you out alive: the quest says so, or it's something you're carrying
+  for (const x of r.hit) if (/^find(Quest)?Item$/.test(x.o.t) || x.t.obj.some((o, oi) => o.t === "extract" && !objDone(x.t.id, oi))) { AT.hold = AT.hold.filter((h) => !(h.mode === st.mode && h.id === x.t.id && h.oi === x.oi)); AT.hold.push({ mode: st.mode, raid: RAID.start, nn: lastRaid.nn, id: x.t.id, oi: x.oi }); }
+  saveHold();
+}
+// the big words on the screen after a raid
+function onRaidEnd(lines) {
+  if (!inRaid()) return; const l = lines.map(canon), is = (a) => a.some((x) => l.includes(canon(x)));
+  const out = is(["Survived", "Ran through", "Run through"]) ? true : is(["Killed in action", "Missing in action", "Left the action"]) ? false : null; if (out == null) return;
+  const raid = RAID.start; settle(out, (h) => h.raid === raid);
+  const key = "raids." + st.mode, all = LS.get(key, []), r = all.find((x) => x.t && x.t === tsMs(raid)); if (r && !r.r) { r.r = out ? "s" : "d"; setExtra(key, all); homeChanged(); }
+}
+// you got out, so those ticks stay. You didn't, so they come off and the spots are back on the map
+function settle(out, which) {
+  const l = AT.hold.filter((h) => h.mode === st.mode && which(h)); if (!l.length) return;
+  AT.hold = AT.hold.filter((h) => !l.includes(h)); let n = 0;
+  for (const h of l) if ((!out || h.asked) && IDX.taskById[h.id] && !isDone(h.id) && objDone(h.id, h.oi) !== out) { setObj(h.id, h.oi, out); n++; }
+  saveHold(); if (n) { saveProg(); afterProg(); toast(out ? `${plural(n, "objective")} ticked again` : `${plural(n, "objective")} back on your map, since you didn't make it out`, 6000); } homeChanged();
+}
+// the raid is over and nobody saw how it ended: play it safe, put them back, and ask on Home
+function holdCheck() {
+  const l = AT.hold.filter((h) => h.mode === st.mode && !h.asked && (!inRaid() || h.raid !== RAID.start)); if (!l.length) return;
+  const rec = LS.get("raids." + st.mode, []).find((x) => x.t && x.t === tsMs(l[0].raid)); if (rec?.r) return settle(rec.r === "s", (h) => h.raid === l[0].raid);
+  for (const h of l) { h.asked = 1; if (!isDone(h.id)) setObj(h.id, h.oi, false); } saveHold(); saveProg(); afterProg(); homeChanged();
+}
+function holdCard() {
+  const l = AT.hold.filter((h) => h.mode === st.mode && h.asked && IDX.taskById[h.id] && !isDone(h.id)); if (!l.length) return "";
+  return `<section class="hcard"><header><h2>Did you make it out of ${esc(mapName(l[0].nn))}?</h2></header><div class="muted" style="font-size:13px;margin:0 0 8px">${l.length === 1 ? "This only counts" : "These only count"} if you did. Until you say, ${l.length === 1 ? "it's" : "they're"} still on your map.</div>${l.map((h) => `<div class="hr"><span>${esc(IDX.taskById[h.id].obj[h.oi]?.d || IDX.taskById[h.id].n)}</span></div>`).join("")}<div style="display:flex;gap:6px;margin-top:10px"><button class="btn pri" data-out="1">I got out</button><button class="btn" data-out="0">I didn't</button></div></section>`;
+}
+
 // ============================== ITEM SCANNER (rest the mouse on an item: read its name off the screen, say what it's worth and whether to keep it) ==============================
 // The reading is done by scan.ps1, a small PowerShell helper that uses Windows' own text recognition. Matching the text to an item happens here.
 const SCN = { on: LS.get("scanOn", true), auto: LS.get("scanAuto", true), p: null, state: "off", why: "", buf: "", log: LS.get("scanLog", []), last: null, ov: "unknown", tries: 0 };
@@ -3775,7 +3931,9 @@ function learnSpot(m, box) {
 const ascii = (o) => JSON.stringify(o).replace(/[\u007f-\uffff]/g, (c) => "\\u" + c.charCodeAt(0).toString(16).padStart(4, "0"));
 const scanSay = (o) => SCN.p?.stdin.write(ascii(o) + "\n").catch(() => {});
 function onScan(m) {
-  if (m.ev === "ready") { SCN.state = "ready"; SCN.why = ""; SCN.tries = 0; if (IDX) scanIndex(); scanSay({ cmd: "hint", at: scanHint() }); scanSay({ cmd: "auto", on: SCN.auto }); }
+  if (m.ev === "ready") { SCN.state = "ready"; SCN.why = ""; SCN.tries = 0; if (IDX) scanIndex(); scanSay({ cmd: "hint", at: scanHint() }); scanSay({ cmd: "auto", on: SCN.on && SCN.auto }); AT.said = ""; tellWatch(); }
+  else if (m.ev === "pop") { if (D && IDX) onPop(m.lines); return; }
+  else if (m.ev === "end") { if (D && IDX) onRaidEnd(m.lines); return; }
   else if (m.ev === "fail") { SCN.state = "failed"; SCN.why = m.why === "nolang" ? "Windows has no text recognition installed. In Windows Settings, open Time & language, then Language & region, and add English (United States)." : m.why; }
   else if (m.ev === "err") SCN.why = m.why;
   else if (m.ev === "read" && D && IDX) {
@@ -3793,7 +3951,7 @@ function onScan(m) {
 }
 function scanRedraw() { if (st.tab === "items" && I.mode === "scan" && D) renderItemList(); }
 async function startScan() {
-  if (!SCN.on || SCN.p || !desktop?.childProcess || (await desktop.os.platform().catch(() => "")) !== "win32" || (await permState()) !== "granted") return;
+  if (!(SCN.on || AT.on) || SCN.p || !desktop?.childProcess || (await desktop.os.platform().catch(() => "")) !== "win32" || (await permState()) !== "granted") return;
   SCN.ov = await desktop.permissions.state("overlay").catch(() => "unavailable");
   SCN.state = "starting"; SCN.buf = ""; scanRedraw();
   try {
@@ -3802,16 +3960,16 @@ async function startScan() {
     const p = (SCN.p = desktop.childProcess.spawn("powershell.exe", ["-NoLogo", "-NoProfile", "-ExecutionPolicy", "RemoteSigned", "-File", file])); let err = "", over = false;
     p.stdout.on("data", (c) => { if (SCN.p !== p) return; SCN.buf += c; let n; while ((n = SCN.buf.indexOf("\n")) >= 0) { const l = SCN.buf.slice(0, n).trim(); SCN.buf = SCN.buf.slice(n + 1); if (l[0] !== "{") continue; let m; try { m = JSON.parse(l); } catch { continue; } try { onScan(m); } catch (e) { console.warn("scan", e); } } });
     p.stderr.on("data", (c) => (err = (err + c).slice(-600)));
-    const end = (e) => { if (over) return; over = true; if (SCN.p !== p) return; SCN.p = null; if (SCN.state !== "failed") { SCN.why = (e && e.message) || err.trim() || "The scanner stopped."; if (SCN.on && SCN.state === "ready" && SCN.tries++ < 3) { SCN.state = "off"; setTimeout(startScan, 2000); } else SCN.state = "failed"; } scanRedraw(); };
+    const end = (e) => { if (over) return; over = true; if (SCN.p !== p) return; SCN.p = null; if (SCN.state !== "failed") { SCN.why = (e && e.message) || err.trim() || "The scanner stopped."; if ((SCN.on || AT.on) && SCN.state === "ready" && SCN.tries++ < 3) { SCN.state = "off"; setTimeout(startScan, 2000); } else SCN.state = "failed"; } scanRedraw(); };
     p.on("error", end); p.on("close", () => end()); p.on("exit", () => setTimeout(end, 300));
   } catch (e) { SCN.p = null; SCN.state = "failed"; SCN.why = e.message; scanRedraw(); }
 }
 function stopScan() { const p = SCN.p; SCN.p = null; SCN.state = "off"; SCN.why = ""; if (p) p.stdin.write('{"cmd":"quit"}\n').catch(() => {}).then(() => setTimeout(() => p.kill().catch(() => {}), 1500)); }
-function setScan(on) { SCN.on = on; LS.set("scanOn", on); SCN.tries = 0; on ? startScan() : stopScan(); registerKeys(); scanRedraw(); if (st.tab === "settings") renderSettings(); }
-function setScanAuto(on) { SCN.auto = on; LS.set("scanAuto", on); scanSay({ cmd: "auto", on }); scanRedraw(); if (st.tab === "settings") renderSettings(); }
+function setScan(on) { SCN.on = on; LS.set("scanOn", on); SCN.tries = 0; if (SCN.p && AT.on) scanSay({ cmd: "auto", on: on && SCN.auto }); else on ? startScan() : stopScan(); registerKeys(); scanRedraw(); if (st.tab === "settings") renderSettings(); }
+function setScanAuto(on) { SCN.auto = on; LS.set("scanAuto", on); scanSay({ cmd: "auto", on: on && SCN.on }); scanRedraw(); if (st.tab === "settings") renderSettings(); }
 async function scanHotkey() { if (SCN.state === "ready") return scanSay({ cmd: "scan" }); toast(SCN.state === "starting" ? "The scanner is still starting" : "The scanner isn't running. See Items → Item scanner.", 4000); if (SCN.on && !SCN.p) { SCN.tries = 0; startScan(); } }
 function itemScanHtml() {
-  const says = { off: SCN.on ? "Not running" : "Off", starting: "Starting…", ready: SCN.auto ? "On. Rest the mouse on an item in Tarkov." : `On. Point at an item and press ${miniKeys(st.scanKey)}.`, failed: "Couldn't start" }[SCN.state];
+  const says = { off: SCN.on ? "Not running" : "Off", starting: "Starting…", ready: SCN.auto ? "On. Rest the mouse on an item in Tarkov." : `On. Point at an item and press ${miniKeys(st.scanKey)}.`, failed: "Couldn't start" }[SCN.on ? SCN.state : "off"];
   const seg = (id, a, b, v) => `<div class="seg" id="${id}"><button data-v="1" aria-pressed="${v}">${a}</button><button data-v="0" aria-pressed="${!v}">${b}</button></div>`;
   return `<div style="padding:10px 12px;border-bottom:1px solid var(--line);display:grid;gap:8px"><div style="display:flex;gap:8px;align-items:center"><b style="flex:1">${esc(says)}</b>${seg("scOn", "On", "Off", SCN.on)}</div>${SCN.why ? `<div style="color:var(--bad);font-size:13px;overflow-wrap:anywhere">${esc(SCN.why)}</div>` : ""}
     <div style="display:flex;gap:8px;align-items:center"><span style="flex:1">Scan by itself</span>${seg("scAuto", "On", "Hotkey only", SCN.auto)}</div>
@@ -4481,7 +4639,7 @@ document.addEventListener("keydown", (e) => {
 
 // ============================== SETTINGS ==============================
 const KEYS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("").concat(["F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10", "F11", "F12"]);
-const SETS = [["game", "Game", ["Game mode", "Faction", "Your level", "Trader levels", "Fence reputation", "Game sync", "My logs are from", "PvP progress from", "Keep syncing while open", "Only count logs since", "Tarkov folder"]], ["map", "Map and overlay", ["Pin on top of the game", "See-through", "Item scanner", "Mini map corner", "Mini map on its own", "Live position", "Screenshot reading", "Clean up position screenshots"]], ["keys", "Hotkeys", ["Show / hide hotkey", "Price check hotkey", "Scan hotkey", "Click-through hotkey", "Mini map hotkey"]], ["alerts", "Alerts", ["Raid time warnings", "Alert volume", "Match found alert", "Scav ready alert", "Flea sale alert", "Insurance alert"]], ["squad", "Squad", ["Squad sync"]], ["look", "Look", ["Colors", "Logo"]], ["data", "Data and version", ["Data", "Version", "Your progress"]]];
+const SETS = [["game", "Game", ["Game mode", "Faction", "Your level", "Trader levels", "Fence reputation", "Game sync", "My logs are from", "PvP progress from", "Keep syncing while open", "Tick objectives by themselves", "Only count logs since", "Tarkov folder"]], ["map", "Map and overlay", ["Pin on top of the game", "See-through", "Item scanner", "Mini map corner", "Mini map on its own", "Live position", "Screenshot reading", "Clean up position screenshots"]], ["keys", "Hotkeys", ["Show / hide hotkey", "Price check hotkey", "Scan hotkey", "Click-through hotkey", "Mini map hotkey"]], ["alerts", "Alerts", ["Raid time warnings", "Alert volume", "Match found alert", "Scav ready alert", "Flea sale alert", "Insurance alert"]], ["squad", "Squad", ["Squad sync"]], ["look", "Look", ["Colors", "Logo"]], ["data", "Data and version", ["Data", "Version", "Your progress"]]];
 // one section at a time. A row that isn't listed goes with the one above it
 function settingsNav() {
   const cur = SETS.some((x) => x[0] === LS.get("setSec", "")) ? LS.get("setSec", "") : "game", box = $("#setBody"); let sec = "game";
@@ -4539,6 +4697,7 @@ function renderSettings() {
     <div class="srow"><div><b>My logs are from</b><p>Pick PvE or PvP if you only play one. Auto works it out per game session.</p></div>${seg("sSrc", [["auto", "Auto"], ["pve", "PvE"], ["regular", "PvP"]], LOGS.src)}</div>
     <div class="srow"><div><b>PvP progress from</b><p>Which profile's quests count as your PvP progress: your main PMC, or the opt-in Season profile.</p></div>${seg("sPvpFrom", [["main", "Main"], ["season", "Season"]], LOGS.pvpFrom)}</div>
     <div class="srow"><div><b>Keep syncing while open</b><p>Checks for new quest updates every minute.</p></div>${seg("sAuto", [["0", "Off"], ["1", "On"]], LOGS.auto ? "1" : "0")}</div>
+    <div class="srow"><div><b>Tick objectives by themselves</b><p>In a raid, Field Kit reads the pop-ups in the bottom right corner of the game. When one says an objective is done, it's ticked. If the quest needs you to get out alive and you don't, the tick comes off again. It reads the screen on this PC; no picture is saved or sent. ${AT.log.length ? `Last pop-up: "${esc(AT.log[0].s.slice(0, 120))}"${AT.log[0].d ? " " + esc(AT.log[0].d) + "." : ""}` : "No pop-ups read yet."}</p>${AT.log.length ? `<button class="btn" id="sPops" style="margin-top:8px">Copy what it read</button>` : ""}</div>${seg("sAt", [["0", "Off"], ["1", "On"]], AT.on ? "1" : "0")}</div>
     <div class="srow"><div><b>Only count logs since</b><p>${LOGS.since ? "Counting logs from " + esc(new Date(LOGS.since + "T00:00").toLocaleDateString(undefined, { month: "long", day: "numeric", year: "numeric" })) + " on." : "Counting all logs."} Quests from older profiles are skipped automatically.</p></div><input class="inp" type="date" id="sSince" value="${esc(LOGS.since)}" style="width:170px"></div>
     <div class="srow"><div><b>Tarkov folder</b><p>${LOGS.found ? "Found logs at " + esc(LOGS.found) + "." : "Found automatically. If it isn't, paste the folder Tarkov is installed in."}</p></div><input class="inp" id="sLogPath" placeholder="C:\\Battlestate Games\\EFT" value="${esc(LOGS.path)}" style="width:240px"></div>
   </div>
@@ -4594,6 +4753,8 @@ function renderSettings() {
   segOn("sSale", (v) => { LS.set("saleAlert", v); if (v !== "off") snd("sale"); renderSettings(); });
   segOn("sIns", (v) => { LS.set("insAlert", v); if (v !== "off") snd("ins"); renderSettings(); });
   $("#sRep").addEventListener("change", (e) => { setExtra("fenceRep", +e.target.value); tickScav(); homeChanged(); renderSettings(); });
+  segOn("sAt", (v) => setAutoTick(v === "1"));
+  $("#sPops")?.addEventListener("click", () => navigator.clipboard.writeText(AT.log.map((x) => `${new Date(x.t).toLocaleString()}  ${x.s}${x.d ? "  => " + x.d : ""}`).join("\n")).then(() => toast("Copied. Paste it to Claude"), () => toast("Couldn't copy it")));
   segOn("sTrash", (v) => { LIVE.trash = v === "1"; LS.set("liveTrash", LIVE.trash); renderSettings(); });
   segOn("sSrc", (v) => { LOGS.src = v; LS.set("logSrc", v); LOGS.last = {}; LS.set("logLast", {}); renderSettings(); });
   segOn("sPvpFrom", (v) => { LOGS.pvpFrom = v; LS.set("logPvpFrom", v); LOGS.last = {}; LS.set("logLast", {}); renderSettings(); });
@@ -5014,6 +5175,7 @@ async function raidWatch() {
     if (fresh) matchAlert();
   }
   const ir = inRaid(); if (ir !== RAID.was) { if (RAID.was != null) routeTurn(ir); RAID.was = ir; renderRaid(); homeChanged(); }
+  tellWatch(); holdCheck();
   if (!r) return;
   if (lastRaid && lastRaid.ts === r.ts && lastRaid.nn === r.nn) return;
   const isNew = !lastRaid || r.ts > lastRaid.ts;
