@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Tarkov Field Kit</title>
-<meta name="tfk-version" content="1.5.1">
+<meta name="tfk-version" content="1.5.2">
 <meta name="claude:search" content="Escape from Tarkov companion app for a Windows PC, in midnight blue with red and white accents. Interactive maps with extracts, keys, bosses and loot, a quest tracker that reads the game's logs, a raid planner, ammo chart, live item prices, keys, hideout shopping list, flea sales log, Scav and raid timers, an item scanner that shows a card beside whatever you point at, and squad sync with a buddy. Installs as a desktop app that can sit on top of the game.">
 <script type="application/json" id="claude-artifacts-manifest">{"permissions": ["full-access", "overlay", "shortcuts", "menu-bar", "notifications"]}</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -968,6 +968,23 @@ body.mini.unlocked #minibar>*{display:grid}body.mini.unlocked #minibar>span{disp
 body.mini.wide .area,body.mini.wide .xlabel{display:none}
 body.mini .toast{font-size:12.5px;padding:6px 10px;bottom:70px;width:max-content;max-width:92vw}
 
+/* map panels: the left one slides away until you point at the left edge, the right one folds away with its tab */
+.ledge,.rfoldb{display:none}
+@media(min-width:761px){
+ .ledge{display:block;position:absolute;left:0;top:0;bottom:0;width:12px;z-index:499}
+ .ledge button,.rfoldb{display:grid;place-items:center;padding:0;background:rgba(var(--well-rgb),.95);border:1px solid var(--line);color:var(--dim);font:700 18px/1 var(--f-h);width:22px;height:64px}
+ .ledge button{position:absolute;left:0;top:50%;margin-top:-32px;border-left:0;border-radius:0 9px 9px 0;transition:opacity .15s}
+ .ledge button:hover,.rfoldb:hover{color:var(--ink);border-color:var(--line4)}
+ .rfoldb{position:absolute;right:310px;bottom:56px;z-index:501;border-right:0;border-radius:9px 0 0 9px;transition:right .22s}
+ .mapside,.raid{transition:transform .22s,visibility 0s}
+ #v-map.lauto:not(.lopen) .mapside{transform:translateX(calc(-100% - 14px));visibility:hidden;transition:transform .22s,visibility 0s .22s}
+ #v-map:not(.lauto) .ledge{display:none}#v-map.lopen .ledge button{opacity:0;pointer-events:none}
+ #v-map.rfold .raid{transform:translateX(calc(100% + 14px));visibility:hidden;transition:transform .22s,visibility 0s .22s}#v-map.rfold .rfoldb{right:0}
+}
+@media(max-width:760px){#lpin{display:none}}
+@media(min-width:761px) and (max-width:1180px){#v-map:not(.rfold) #liveChip{left:calc((100% - 336px) / 2)!important;max-width:calc(100% - 360px)!important}}
+body.mini .ledge,body.mini .rfoldb{display:none!important}
+
 /* own colours and logo */
 .brand img,.crew img,.gatebox img.mk{object-fit:contain;display:block}.brand img{height:32px;width:32px;flex:none}.crew img{height:112px;max-width:240px}.gatebox img.mk{height:150px;max-width:260px}
 .pals{display:grid;grid-template-columns:repeat(auto-fill,minmax(118px,1fr));gap:8px}
@@ -1226,9 +1243,10 @@ while (-not [TfkIo]::Closed) {
       <div id="map"></div>
       <button class="btn mtog" id="mtog">Route &amp; layers</button>
       <button class="btn rtog" id="rtog">Extracts</button>
+      <div class="ledge" id="ledge"><button id="lopen" title="Point here for the map list and layers" aria-label="Open the map list and layers">›</button></div>
       <div class="mapside" id="mapside">
         <div class="card">
-          <div class="mapsel"><select class="inp" id="mapPick" aria-label="Map"></select><button class="chip" id="questOnly" aria-pressed="false" title="Show only your active quest objectives" style="height:36px;border-radius:6px">Quests</button></div>
+          <div class="mapsel"><select class="inp" id="mapPick" aria-label="Map"></select><button class="chip" id="questOnly" aria-pressed="false" title="Show only your active quest objectives" style="height:36px;border-radius:6px">Quests</button><button class="chip" id="lpin" style="padding:0 7px;height:36px;border-radius:6px"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M9 3h6l-1 6 4 4H6l4-4zM12 13v8"/></svg></button></div>
           <div class="seg wide" id="mapStyle" style="margin-top:8px"><button data-v="black">Dark</button><button data-v="color">Color</button><button data-v="photo">Photo</button></div>
           <input class="inp" id="mapSearch" type="search" placeholder="Find an item, extract, key door…" style="margin-top:8px" autocomplete="off" spellcheck="false">
           <div class="sres" id="mapRes"></div><div id="mapFound"></div><div id="mapRoute"></div>
@@ -1238,6 +1256,7 @@ while (-not [TfkIo]::Closed) {
       <div class="floors" id="floors"></div>
       <div class="card qbanner" id="qbanner"><span id="qbText"></span><button class="btn" id="qbClear">Clear</button></div>
       <div class="card raid" id="raid"></div>
+      <button class="rfoldb" id="rfoldb"></button>
       <div class="card" id="liveChip" style="display:none;position:absolute;left:50%;bottom:10px;transform:translateX(-50%);z-index:520;padding:6px 12px;font-size:13px;white-space:nowrap;max-width:60vw;overflow:hidden;text-overflow:ellipsis"></div>
     </section>
     <section class="view" id="v-quests">
@@ -1534,6 +1553,7 @@ const st = {
   loot: LS.get("loot", null), questOnly: LS.get("questOnly", false), floor: null, focusQuest: null, ghost: false,
   mini: false, miniKey: LS.get("miniKey", "B"), scanKey: LS.get("scanKey", "S"), miniAuto: LS.get("miniAuto", false),
 };
+st.lay.mate ??= true; // buddies' quests, on unless switched off
 let D = null; // dataset
 let desktop = null;
 let prog = loadProg();
@@ -1830,7 +1850,7 @@ const itemN = (id) => D.items[id]?.n || "Unknown item";
 
 // ============================== tabs ==============================
 function showTab(v) {
-  st.tab = v; LS.set("tab", v);
+  st.tab = v; LS.set("tab", v); if (v === "map") sideHello();
   renderTab(v);
   for (const b of $$(".tab")) b.setAttribute("aria-selected", b.dataset.v === v);
   for (const s of $$(".view")) s.classList.toggle("on", s.id === "v-" + v);
@@ -1877,6 +1897,26 @@ function renderMapPick() {
 $("#mapPick").addEventListener("change", (e) => { st.map = e.target.value; LS.set("map", st.map); st.floor = null; buildMap(); });
 $("#rtog").addEventListener("click", () => $("#raid").classList.toggle("open"));
 $("#mtog").addEventListener("click", () => $("#mapside").classList.toggle("hide"));
+// left panel: open while the mouse is on it (or you're typing in it), unless it's kept open
+const SIDE = { t: null };
+const sideAuto = () => innerWidth > 760 && !LS.get("leftPin", false), padL = () => (innerWidth > 760 && !sideAuto() ? 310 : 50);
+function sideShow() { clearTimeout(SIDE.t); $("#v-map").classList.add("lopen"); }
+function sideLater(ms = 450) { clearTimeout(SIDE.t); SIDE.t = setTimeout(() => { if (!sideAuto()) return; const a = document.activeElement; if ($("#mapside").contains(a) && a.matches("input:not([type=checkbox]),select")) return; $("#v-map").classList.remove("lopen"); }, ms); }
+function sidePaint() {
+  const pin = !!LS.get("leftPin", false), fold = !!LS.get("rightFold", false), v = $("#v-map"), b = $("#rfoldb"), l = $("#lpin");
+  v.classList.toggle("lauto", !pin); v.classList.toggle("rfold", fold); if (!pin && !v.classList.contains("lopen")) $("#lopen").setAttribute("aria-expanded", "false");
+  l.setAttribute("aria-pressed", pin); l.title = pin ? "Kept open. Press to let it slide away" : "Keep this panel open"; l.setAttribute("aria-label", "Keep this panel open");
+  b.textContent = fold ? "‹" : "›"; b.title = fold ? "Show extracts, transits and bosses" : "Fold this away"; b.setAttribute("aria-label", b.title); b.setAttribute("aria-expanded", !fold);
+}
+for (const el of [$("#ledge"), $("#mapside")]) { el.addEventListener("pointerenter", sideShow); el.addEventListener("pointerleave", () => sideLater()); }
+$("#mapside").addEventListener("focusin", sideShow); $("#mapside").addEventListener("focusout", () => { if (!$("#mapside").matches(":hover")) sideLater(); });
+$("#mapside").addEventListener("change", (e) => { if (e.target.matches("select")) { e.target.blur(); if (!$("#mapside").matches(":hover")) sideLater(900); } });
+$("#lopen").addEventListener("click", () => { sideShow(); $("#mapSel, #mapPick, #mapside select")?.focus({ preventScroll: true }); });
+$("#map").addEventListener("pointerdown", () => { if ($("#mapside").contains(document.activeElement)) document.activeElement.blur(); sideLater(0); });
+$("#lpin").addEventListener("click", () => { LS.set("leftPin", !LS.get("leftPin", false)); sidePaint(); sideShow(); });
+$("#rfoldb").addEventListener("click", () => { LS.set("rightFold", !LS.get("rightFold", false)); sidePaint(); });
+sidePaint(); sideShow(); // starts open, then slides off once you've seen where it goes
+function sideHello() { if (SIDE.hello) return; SIDE.hello = 1; if (!$("#mapside").matches(":hover")) sideLater(2500); }
 
 async function getSvg(file) {
   if (!M.svgCache[file]) { M.svgCache[file] = fetch("maps/" + file).then((r) => { if (!r.ok) throw new Error(r.status); return r.text(); }); M.svgCache[file].catch(() => { delete M.svgCache[file]; }); }
@@ -2032,7 +2072,7 @@ async function buildMap() {
   });
 }
 function prettySwitch(n) { return String(n || "Switch").replace(/^switch_?/i, "").replace(/_/g, " ").replace(/\s+/g, " ").trim().slice(0, 60) || "Switch"; }
-function groupOn(k) { if (k === "find") return true; if (st.questOnly) return k === "quest" || k === "labels"; if (k.startsWith("loot:")) return !!st.loot[k.slice(5)]; return st.lay[k] !== false && st.lay[k] !== undefined ? !!st.lay[k] : false; }
+function groupOn(k) { if (k === "find") return true; if (st.questOnly) return k === "quest" || k === "labels" || (k === "mate" && !!st.lay.mate); if (k.startsWith("loot:")) return !!st.loot[k.slice(5)]; return st.lay[k] !== false && st.lay[k] !== undefined ? !!st.lay[k] : false; }
 function questPtsFor(nn, filterId) {
   const keys = new Set([nn, cfgKey(nn)]);
   const out = [];
@@ -2042,15 +2082,40 @@ function questPtsFor(nn, filterId) {
   }
   return out;
 }
+// your buddies' quest spots: the usual orange dot with a red ring is theirs, and a pink dot means you both need it
+const MATE = "#ff2f3d", BOTH = "#ff7ad9";
+const dotHtml = (kind) => `<div style="width:${kind === "mate" ? 24 : 20}px;height:${kind === "mate" ? 24 : 20}px;border-radius:50%;background:${kind === "both" ? BOTH : "#ff9a3d"};border:${kind === "mate" ? "4px solid " + MATE : "2px solid #2a1600"};${kind === "mate" ? "box-shadow:0 0 0 1px #2a1600;" : ""}display:grid;place-items:center;font:800 13px/1 var(--f-h);color:#2a1600">!</div>`;
+// quest|objective -> who needs it, for the ones your buddies still have to do
+function mateObjs() { const out = new Map(); for (const b of buddies()) for (const id of b.a) (IDX.taskById[id]?.obj || []).forEach((o, oi) => { if (b.o?.[id]?.includes(oi)) return; const k = id + "|" + oi, l = out.get(k); if (!l) out.set(k, [b.n]); else if (!l.includes(b.n)) l.push(b.n); }); return out; }
+const mateKey = () => JSON.stringify(buddies().map((b) => [b.n, b.a, b.o]));
+function buildMateLayer(objs) {
+  M.groups.mate?.remove(); const g = (M.groups.mate = L.layerGroup()), cf = cfgFor(st.map), floored = !!cf.layers?.length, keys = new Set([st.map, cfgKey(st.map)]);
+  M.fl = (M.fl || []).filter((e) => e.k !== "mate"); M.mateKey = mateKey(); M.mateCount = 0;
+  if (!st.focusQuest) for (const [k, who] of objs) {
+    const [id, oi] = k.split("|"), t = IDX.taskById[id], o = t.obj[+oi], n = who.join(" and "); if (isActive(id) && !objDone(id, +oi)) continue; // drawn with your own quests
+    for (const q of o.pts) {
+      if (!keys.has(q.m) || (M.ok && !M.ok(q.p))) continue; M.mateCount++;
+      const lv = floored ? floorsOf(q.p, cf) : [], fname = lv.length ? cf.layers.find((l) => l.svg === lv[0])?.name : "";
+      const html = popHtml(t.n, [`For ${n}`, fname ? "Where: " + fname : "", o.d, o.c && o.c > 1 ? `× ${o.c}` : "", o.fir ? "Found in raid" : "", o.keys ? "Key: " + o.keys.map(keyLabel).join("; ") : ""], `<div style="margin-top:6px"><button class="btn" data-q="${esc(id)}">Open</button></div>`);
+      if (q.o) { const area = L.polygon(q.o.map((x) => [x[1], x[0]]), { color: MATE, weight: 2, fillOpacity: 0.12 }).bindPopup(html).addTo(g); if (floored) M.fl.push({ k: "mate", layer: area, p: q.p, lv, st: { opacity: 1, fillOpacity: 0.12 } }); }
+      const mk = L.marker(pos(q.p), { icon: L.divIcon({ className: "", iconSize: [24, 24], iconAnchor: [12, 12], html: dotHtml("mate") }), zIndexOffset: 950 }).bindPopup(html).addTo(g);
+      if (floored) M.fl.push({ k: "mate", layer: mk, p: q.p, lv });
+    }
+  }
+  if (M.map && groupOn("mate")) g.addTo(M.map);
+}
+function redrawQuests() { M.groups.quest?.remove(); buildQuestLayer(); if (groupOn("quest")) M.groups.quest.addTo(M.map); renderLayers(); }
 function buildQuestLayer() {
+  const mo = mateObjs(), shared = (id, oi) => (st.lay.mate ? mo.get(id + "|" + oi) : null); M.shared = new Set();
   const g = (M.groups.quest = L.layerGroup());
   M.fl = (M.fl || []).filter((e) => e.k !== "quest"); M.search = M.search.filter((e) => e.k !== "quest");
   const pts = questPtsFor(st.map, st.focusQuest), cf = cfgFor(st.map), floored = !!cf.layers?.length;
   for (const { t, o, oi, q } of pts) {
     const lv = floored ? floorsOf(q.p, cf) : [], fname = lv.length ? cf.layers.find((l) => l.svg === lv[0])?.name : "";
-    const html = popHtml(t.n, [fname ? "Where: " + fname : "", o.d, o.c && o.c > 1 ? `× ${o.c}` : "", o.fir ? "Found in raid" : "", o.keys ? "Key: " + o.keys.map(keyLabel).join("; ") : ""], `<div style="margin-top:6px;display:flex;gap:6px"><button class="btn pri" data-od="${esc(t.id)}|${oi}">Objective done</button><button class="btn" data-rq="${esc(t.id)}">${inRoute(t.id) ? "Off route" : "Route"}</button><button class="btn" data-q="${esc(t.id)}">Open</button></div>`);
-    if (q.o) { const area = L.polygon(q.o.map((r) => [r[1], r[0]]), { color: "#ff9a3d", weight: 2, fillOpacity: 0.15 }).bindPopup(html).addTo(g); if (floored) M.fl.push({ k: "quest", layer: area, p: q.p, lv, st: { opacity: 1, fillOpacity: 0.15 } }); }
-    const qm = L.marker(pos(q.p), { icon: L.divIcon({ className: "", iconSize: [20, 20], iconAnchor: [10, 10], html: `<div style="width:20px;height:20px;border-radius:50%;background:#ff9a3d;border:2px solid #2a1600;display:grid;place-items:center;font:800 13px/1 var(--f-h);color:#2a1600">!</div>` }), zIndexOffset: 1000 }).bindPopup(html).addTo(g);
+    const both = shared(t.id, oi); if (both) M.shared.add(t.id);
+    const html = popHtml(t.n, [both ? `${both.join(" and ")} needs this too` : "", fname ? "Where: " + fname : "", o.d, o.c && o.c > 1 ? `× ${o.c}` : "", o.fir ? "Found in raid" : "", o.keys ? "Key: " + o.keys.map(keyLabel).join("; ") : ""], `<div style="margin-top:6px;display:flex;gap:6px"><button class="btn pri" data-od="${esc(t.id)}|${oi}">Objective done</button><button class="btn" data-rq="${esc(t.id)}">${inRoute(t.id) ? "Off route" : "Route"}</button><button class="btn" data-q="${esc(t.id)}">Open</button></div>`);
+    if (q.o) { const area = L.polygon(q.o.map((r) => [r[1], r[0]]), { color: both ? BOTH : "#ff9a3d", weight: 2, fillOpacity: 0.15 }).bindPopup(html).addTo(g); if (floored) M.fl.push({ k: "quest", layer: area, p: q.p, lv, st: { opacity: 1, fillOpacity: 0.15 } }); }
+    const qm = L.marker(pos(q.p), { icon: L.divIcon({ className: "", iconSize: [20, 20], iconAnchor: [10, 10], html: dotHtml(both ? "both" : "") }), zIndexOffset: 1000 }).bindPopup(html).addTo(g);
     if (floored) M.fl.push({ k: "quest", layer: qm, p: q.p, lv, tid: t.id });
     M.search.push({ k: "quest", label: t.n, sub: o.d, ll: L.latLng(pos(q.p)), layer: qm, p: q.p });
   }
@@ -2058,6 +2123,7 @@ function buildQuestLayer() {
   if (st.focusQuest) { const t = IDX.taskById[st.focusQuest]; $("#qbText").textContent = `Showing: ${t ? t.n : ""} (${pts.length} spot${pts.length === 1 ? "" : "s"} on this map)`; qb.style.display = "flex"; }
   else qb.style.display = "none";
   M.questCount = pts.length;
+  buildMateLayer(mo);
   floorMarkers();
 }
 $("#qbClear").addEventListener("click", () => { st.focusQuest = null; buildMap(); });
@@ -2068,8 +2134,9 @@ function setQuestOnly(on) {
   renderLayers();
 }
 function setLayer(k, on) {
-  if (st.questOnly && k !== "quest" && k !== "labels") { st.questOnly = false; LS.set("questOnly", false); $("#questOnly").setAttribute("aria-pressed", false); for (const [kk, g] of Object.entries(M.groups)) if (M.map && kk !== k) { if (groupOn(kk)) g.addTo(M.map); else g.remove(); } }
+  if (st.questOnly && k !== "quest" && k !== "labels" && k !== "mate") { st.questOnly = false; LS.set("questOnly", false); $("#questOnly").setAttribute("aria-pressed", false); for (const [kk, g] of Object.entries(M.groups)) if (M.map && kk !== k) { if (groupOn(kk)) g.addTo(M.map); else g.remove(); } }
   if (k.startsWith("loot:")) { st.loot[k.slice(5)] = on; LS.set("loot", st.loot); } else { st.lay[k] = on; LS.set("lay", st.lay); }
+  if (k === "mate" && M.map) { redrawQuests(); return floorMarkers(); }
   const g = M.groups[k];
   if (k === "labels") return buildMap();
   if (g && M.map) on ? g.addTo(M.map) : g.remove();
@@ -2084,7 +2151,7 @@ function renderLayers() {
   $("#layers").innerHTML =
     `<div class="collapse">Extracts & travel</div>` +
     row("pmc", "PMC extracts", "var(--pmc)", cnt("pmc")) + row("scav", "Scav extracts", "var(--scav)", cnt("scav")) + row("shared", "Co-op & shared", "var(--coop)", cnt("shared")) + row("transit", "Transits", "var(--tr)", cnt("transit")) +
-    `<div class="collapse">Quests</div>` + row("quest", st.focusQuest ? "Selected quest" : "Active quest objectives", "var(--quest)", M.questCount || 0) + questListHtml() +
+    `<div class="collapse">Quests</div>` + row("quest", st.focusQuest ? "Selected quest" : "Active quest objectives", "var(--quest)", M.questCount || 0) + questListHtml() + ((l) => { if (!l.length) return ""; const who = l.length === 1 ? l[0] : "Your squad"; return row("mate", `${who}'s quests`, `#ff9a3d;box-shadow:0 0 0 3px ${MATE};margin:0 2px`, M.mateCount || 0) + (M.shared?.size ? `<div class="lrow sub" style="cursor:default"><span class="sw" style="background:${BOTH}"></span>You both need it</div>` : ""); })([...new Set(buddies().map((b) => b.n))]) +
     `<div class="collapse">Threats & spawns</div>` + row("boss", `Boss & guard spawns${bossN ? "" : " (none)"}`, "var(--boss)", cnt("boss")) + row("hazard", "Minefields & sniper zones", "var(--haz)", cnt("hazard")) + row("stw", "Mounted guns", "#ffab91", cnt("stw")) + row("spawnP", "PMC spawns", "var(--pmc)", cnt("spawnP")) + row("spawnS", "Scav spawns", "var(--scav)", cnt("spawnS")) +
     `<div class="collapse">Keys & interactables</div>` + row("keys", "Locked doors & containers", "var(--key)", cnt("keys")) + row("swi", "Switches", "#4dd0e1", cnt("swi")) + row("btr", "BTR stops", "#c0ca33", cnt("btr")) + row("labels", "Area names", "#777", "") +
     `<div class="collapse">Loot containers <span><a href="#" data-all="1" style="font-size:12px">all</a> · <a href="#" data-all="0" style="font-size:12px">none</a></span></div>` +
@@ -2092,7 +2159,7 @@ function renderLayers() {
   for (const i of $$("#layers input")) i.addEventListener("change", () => { setLayer(i.dataset.k, i.checked); });
   for (const b of $$("#layers [data-qz]")) b.addEventListener("click", () => zoomQuest(b.dataset.qz));
   for (const b of $$("#layers [data-qo]")) b.addEventListener("click", (e) => { e.stopPropagation(); openQuest(b.dataset.qo); });
-  if (st.questOnly) for (const sec of $$("#layers .lrow")) { const k = sec.querySelector("input")?.dataset.k; if (k && k !== "quest" && k !== "labels") sec.style.opacity = 0.45; }
+  if (st.questOnly) for (const sec of $$("#layers .lrow")) { const k = sec.querySelector("input")?.dataset.k; if (k && k !== "quest" && k !== "labels" && k !== "mate") sec.style.opacity = 0.45; }
   for (const a of $$("#layers [data-all]")) a.addEventListener("click", (e) => { e.preventDefault(); const on = a.dataset.all === "1"; for (const n of lootNames) setLayer("loot:" + n, on); renderLayers(); });
 }
 function renderFloors() {
@@ -2221,11 +2288,11 @@ function applyFloor() {
 const isUnder = (svg) => { const l = svg && (cfgFor(st.map)?.layers || []).find((x) => x.svg === svg); return !!l && /under|bunker|tunnel|garage|technical/i.test(l.name); };
 function floorMarkers() {
   // quests: below ground and above ground never show together; other floors on your side of the ground just fade
-  for (const e of M.fl || []) if (e.k === "quest") e.hide = isUnder(st.floor) !== isUnder(e.lv[0]);
+  for (const e of M.fl || []) if (e.k === "quest" || e.k === "mate") e.hide = isUnder(st.floor) !== isUnder(e.lv[0]);
   // markers: only the selected floor's markers show; extracts, transits and BTR stops fade instead so you can still find your way out
   for (const e of M.fl || []) {
     const on = st.floor ? e.lv.includes(st.floor) : e.lv.length === 0;
-    if (e.k === "quest" && !e.hide) { const g = M.groups.quest; if (g && !g.hasLayer(e.layer)) g.addLayer(e.layer); }
+    if ((e.k === "quest" || e.k === "mate") && !e.hide) { const g = M.groups[e.k]; if (g && !g.hasLayer(e.layer)) g.addLayer(e.layer); }
     if (e.hide) { const g = M.groups[e.k]; if (!g) continue; if (on && !g.hasLayer(e.layer)) g.addLayer(e.layer); else if (!on && g.hasLayer(e.layer)) g.removeLayer(e.layer); }
     else if (e.layer.setOpacity) e.layer.setOpacity(on ? 1 : 0.3);
     else if (e.layer.setStyle && e.st) e.layer.setStyle(on ? e.st : e.off || { opacity: 0.25, fillOpacity: 0.08 });
@@ -2312,7 +2379,7 @@ function questListHtml() {
   const list = Object.values(by).sort((a, b) => a.t.n.localeCompare(b.t.n));
   const elsewhere = D.tasks.filter((t) => isActive(t.id) && !by[t.id] && taskOnMap(t, st.map)).length;
   if (!list.length) return `<div class="muted" style="font-size:13px;padding:2px 2px 6px">${Object.keys(prog.active).length ? "None of your active quests have marked spots on this map." : "No active quests yet. Use Sync from game on the Quests tab, or Track a quest."}</div>`;
-  return list.map(({ t, n, f }) => `<div class="lrow sub" data-qz="${esc(t.id)}" title="Zoom to this quest"><span class="sw" style="background:var(--quest);width:8px;height:8px"></span><span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(t.n)}${f.size === 1 && [...f][0] ? ` <span class="muted">· ${esc([...f][0])}</span>` : ""}</span><span class="c">${n}</span><button class="btn" data-qo="${esc(t.id)}" style="height:24px;padding:0 6px;font-size:12px" title="Open quest">›</button></div>`).join("") +
+  return list.map(({ t, n, f }) => `<div class="lrow sub" data-qz="${esc(t.id)}" title="Zoom to this quest"><span class="sw" style="background:${M.shared?.has(t.id) ? BOTH : "var(--quest)"};width:8px;height:8px"></span><span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(t.n)}${f.size === 1 && [...f][0] ? ` <span class="muted">· ${esc([...f][0])}</span>` : ""}</span><span class="c">${n}</span><button class="btn" data-qo="${esc(t.id)}" style="height:24px;padding:0 6px;font-size:12px" title="Open quest">›</button></div>`).join("") +
     (elsewhere ? `<div class="muted sub" style="font-size:12px;padding:2px 0 6px 22px">${elsewhere} more active on this map without a marked spot</div>` : "");
 }
 function zoomQuest(id) {
@@ -2788,7 +2855,7 @@ async function syncNow(loud) {
 function syncSoon() { if (!SYNC.cfg) return; clearTimeout(SYNC.t); SYNC.t = setTimeout(syncNow, 4000); }
 // don't redraw a form somebody is typing in
 function syncRedraw() { if (st.tab === "plan" && D && !document.activeElement?.closest?.("#planBody input")) renderPlan(); }
-function syncChanged() { homeChanged(); dirtyTabs.add("plan"); if (st.tab === "plan") { if (!document.activeElement?.closest?.("#planBody input")) renderTab("plan"); } if (st.tab === "items" && D) { renderItemList(); if (I.sel) renderItemDetail(); } }
+function syncChanged() { if (M.map && D && M.mateKey !== mateKey()) redrawQuests(); homeChanged(); dirtyTabs.add("plan"); if (st.tab === "plan") { if (!document.activeElement?.closest?.("#planBody input")) renderTab("plan"); } if (st.tab === "items" && D) { renderItemList(); if (I.sel) renderItemDetail(); } }
 function setSync(c) { SYNC.cfg = c; SYNC.keys = null; SYNC.sent = ""; SYNC.err = ""; SYNC.at = 0; SYNC.fails = 0; LS.set("syncMates", []); setExtra("sync", c); syncChanged(); if (c) syncNow(true); else clearTimeout(SYNC.t); }
 const newId = () => hexOfBytes(crypto.getRandomValues(new Uint8Array(8)));
 async function leaveSquad() {
@@ -2864,9 +2931,9 @@ function bindSquad() {
   $("#sqIn").addEventListener("input", (e) => {
     const v = e.target.value.trim(); if (!v) return; const b = readSquadCode(v);
     if (!b) { if (v.length > 30) toast("That isn't a Field Kit quest code"); return; }
-    const l = squadOwn().filter((x) => x.n !== b.n); l.push(b); LS.set("squad", l.slice(-3)); homeChanged(); renderPlan(); toast(`Added ${b.n}: ${plural(b.a.length, "tracked quest")}`);
+    const l = squadOwn().filter((x) => x.n !== b.n); l.push(b); LS.set("squad", l.slice(-3)); syncChanged(); renderPlan(); toast(`Added ${b.n}: ${plural(b.a.length, "tracked quest")}`);
   });
-  $$("#planBody [data-sqx]").forEach((b) => b.addEventListener("click", () => { const l = squadOwn().filter((x) => x.n !== b.dataset.sqx); LS.set("squad", l); homeChanged(); renderPlan(); }));
+  $$("#planBody [data-sqx]").forEach((b) => b.addEventListener("click", () => { const l = squadOwn().filter((x) => x.n !== b.dataset.sqx); LS.set("squad", l); syncChanged(); renderPlan(); }));
   $$("#planBody [data-sqq]").forEach((a) => a.addEventListener("click", (e) => { e.preventDefault(); openQuest(a.dataset.sqq); }));
 }
 
@@ -3939,7 +4006,7 @@ async function findOnMap(id, nn = st.map) {
   else { buildFindLayer(); renderFind(); }
   const spots = looseOn(id, st.map); if (!spots.length || !M.map) return;
   goFloor(spots.map((s) => s.slice(0, 3)));
-  const box = L.latLngBounds(spots.map((s) => L.latLng(pos(s)))); setTimeout(() => M.map && M.map.flyToBounds(box, { maxZoom: 3.5, duration: 0.6, paddingTopLeft: [innerWidth > 760 ? 310 : 40, 50], paddingBottomRight: [120, 60] }), 60);
+  const box = L.latLngBounds(spots.map((s) => L.latLng(pos(s)))); setTimeout(() => M.map && M.map.flyToBounds(box, { maxZoom: 3.5, duration: 0.6, paddingTopLeft: [padL(), 50], paddingBottomRight: [120, 60] }), 60);
 }
 // the map's search box: items first, then extracts, doors, quests and places on this map
 function mapSearchRun() {
@@ -4109,7 +4176,7 @@ async function runRoute(fit) {
   try { r = await planRoute(nn, start, goals, exit || null); } catch (e) { console.warn("route", e); }
   if (run !== ROUTE.run || st.map !== nn) return;
   ROUTE.r = r; ROUTE.state = r ? "ready" : "fail"; drawRoute(); renderRoute(); renderLiveChip();
-  if (fit && r && M.map && !st.mini) M.map.flyToBounds(L.latLngBounds([r.start, ...r.stops.map((s) => s.p), ...(r.exit ? [r.exit.p] : [])].map(pos)), { maxZoom: 3.5, duration: 0.6, paddingTopLeft: [innerWidth > 760 ? 310 : 40, 60], paddingBottomRight: [120, 70] });
+  if (fit && r && M.map && !st.mini) M.map.flyToBounds(L.latLngBounds([r.start, ...r.stops.map((s) => s.p), ...(r.exit ? [r.exit.p] : [])].map(pos)), { maxZoom: 3.5, duration: 0.6, paddingTopLeft: [padL(), 60], paddingBottomRight: [120, 70] });
 }
 function drawRoute() {
   if (!M.map) return; ROUTE.layer?.remove(); ROUTE.layer = null;

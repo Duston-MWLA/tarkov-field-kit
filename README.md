@@ -54,6 +54,8 @@ To start a squad of your own, one person needs a free [Firebase](https://console
 }
 ```
 
+On the map, a plain orange dot is your quest, an orange dot with a red ring is your buddy's, and a pink dot is one you both need.
+
 Only your game name, the quests you're on and how far along they are get shared, and they're encrypted with the squad code. Anyone with the code can join, so only send it to people you play with.
 
 ## What the app does on your PC
