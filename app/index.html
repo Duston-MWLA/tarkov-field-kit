@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Tarkov Field Kit</title>
-<meta name="tfk-version" content="1.6.1">
+<meta name="tfk-version" content="1.7.0">
 <meta name="claude:search" content="Escape from Tarkov companion app for a Windows PC, in midnight blue with red and white accents. Interactive maps with extracts, keys, bosses and loot, a quest tracker that reads the game's logs, a raid planner, ammo chart, live item prices, keys, hideout shopping list, flea sales log, Scav and raid timers, an item scanner that shows a card beside whatever you point at, and squad sync with a buddy. Installs as a desktop app that can sit on top of the game.">
 <script type="application/json" id="claude-artifacts-manifest">{"permissions": ["full-access", "overlay", "shortcuts", "menu-bar", "notifications"]}</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -860,7 +860,7 @@ button.hr:hover>span:first-child{text-decoration:underline}
 .rtgo b{display:block;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.rtgo small{display:block;font-size:12.5px;color:var(--dim)}.rtgo .pill{margin-top:2px}
 .rtok{height:28px;padding:0 10px;flex:none;font-size:13px}.rts{margin-bottom:4px}
 .rnum{flex:none;padding:0;display:grid;place-items:center;width:22px;height:22px;border-radius:50%;background:#0e2b38;border:2px solid #2a9dbd;color:#d9f7ff;font:700 13px/1 var(--f-h)}.rnum.now{background:#3ddcff;border-color:#04141c;color:#04141c}.rnum.out{border-color:var(--pmc);color:var(--pmc);background:none}
-.qbanner{position:absolute;left:50%;top:10px;transform:translateX(-50%);z-index:550;display:none;align-items:center;gap:8px;padding:6px 6px 6px 12px;font-size:14px}
+#kbanner{max-width:calc(100% - 120px)}#kbanner b{color:#ffd60a}.qbanner{position:absolute;left:50%;top:10px;transform:translateX(-50%);z-index:550;display:none;align-items:center;gap:8px;padding:6px 6px 6px 12px;font-size:14px}
 /* list + detail layout */
 .split{display:grid;grid-template-columns:minmax(0,380px) minmax(0,1fr);grid-template-rows:minmax(0,1fr);height:100%}
 .list{border-right:1px solid var(--line);display:flex;flex-direction:column;height:100%;min-height:0}
@@ -1264,7 +1264,7 @@ while (-not [TfkIo]::Closed) {
         <div class="card layers" id="layers"></div>
       </div>
       <div class="floors" id="floors"></div>
-      <div class="card qbanner" id="qbanner"><span id="qbText"></span><button class="btn" id="qbClear">Clear</button></div>
+      <div class="card qbanner" id="kbanner"></div><div class="card qbanner" id="qbanner"><span id="qbText"></span><button class="btn" id="qbClear">Clear</button></div>
       <div class="card raid" id="raid"></div>
       <button class="rfoldb" id="rfoldb"></button>
       <div class="card" id="liveChip" style="display:none;position:absolute;left:50%;bottom:10px;transform:translateX(-50%);z-index:520;padding:6px 12px;font-size:13px;white-space:nowrap;max-width:60vw;overflow:hidden;text-overflow:ellipsis"></div>
@@ -1576,7 +1576,7 @@ const st = {
   mini: false, miniKey: LS.get("miniKey", "B"), scanKey: LS.get("scanKey", "S"), miniAuto: LS.get("miniAuto", false),
 };
 st.lay.mate ??= true; // buddies' quests, on unless switched off
-const APP = { v: "1.6.1", news: ["<b>Undo.</b> Mark an objective done by accident and you get a few seconds to take it back.", "<b>Routes for you and your buddy.</b> Tick his quests in the Route list and one path covers both of you.", "<b>What he needs to bring</b> shows in the Bring list on the Plan tab.", "<b>Your squad's status</b> sits in the top bar.", "<b>Settings has sections</b> now, instead of one long page.", "Quests and Items open where you left off."] };
+const APP = { v: "1.7.0", news: ["<b>Keys on hover.</b> Point at a key and the card says where its door is. The door gets a gold pin on your map.", "<b>Kappa checker</b> under Items. It shows which Collector items you still need, and can tick them off from a screenshot of your streamer item case."] };
 let D = null; // dataset
 let desktop = null;
 let prog = loadProg();
@@ -1607,7 +1607,7 @@ document.addEventListener("change", (e) => { const b = e.target.closest?.("[data
 const keysOwned = () => LS.get("keys." + st.mode, {});
 const hideBuilt = () => LS.get("hide." + st.mode, {});
 // Everything worth keeping besides quests: also written to the progress file, so a reinstall doesn't lose it
-const EXTRA = ["keys.regular", "keys.pve", "hide.regular", "hide.pve", "have.regular", "have.pve", "sales.regular", "sales.pve", "raids.regular", "raids.pve", "ins.regular", "ins.pve", "fenceRep", "ll.regular", "ll.pve", "level", "faction", "mode", "ccSlots", "ccAmulet", "look", "logo", "sync", "myName"];
+const EXTRA = ["keys.regular", "keys.pve", "hide.regular", "hide.pve", "have.regular", "have.pve", "kappa.regular", "kappa.pve", "sales.regular", "sales.pve", "raids.regular", "raids.pve", "ins.regular", "ins.pve", "fenceRep", "ll.regular", "ll.pve", "level", "faction", "mode", "ccSlots", "ccAmulet", "look", "logo", "sync", "myName"];
 const DATA_DIR = "TarkovFieldKit", DIR = "~/" + DATA_DIR;
 let progSaveT, fileReady = false;
 function backupObj() { const x = {}; for (const k of EXTRA) { const v = LS.get(k, null); if (v != null) x[k] = v; } return { v: 2, regular: LS.get("prog.regular", null), pve: LS.get("prog.pve", null), extra: x, xt: LS.get("xt", 0) }; }
@@ -1863,10 +1863,15 @@ function openNeeds(id) {
     const t = IDX.taskById[n.id]; if (!t || isDone(n.id)) return false;
     const s = taskState(t); if (s === "x" || s === "fl") return false;
     if (n.oi != null && objDone(n.id, n.oi)) return false;
+    if (t.nn === "collector" && kapGot()[id]) return false; // you have it put away already
     return !(n.any > 12 && !isActive(n.id)); // "hand in any weapon"-style lists only count while you're on the quest
   });
 }
 const needLeft = (n) => (n.k === "q" && n.oi != null ? Math.max(0, n.c - cntOf(n.id, n.oi)) : n.c);
+// Collector items you've put away: the quest wants one of each, found in raid
+const kapGot = () => LS.get("kappa." + st.mode, {});
+const collector = () => D.tasks.find((t) => t.nn === "collector" && (t.fac === "Any" || t.fac === st.faction));
+function kapRows() { const t = collector(), got = kapGot(); return t ? t.obj.flatMap((o, oi) => (o.t === "giveItem" && o.it?.length && D.items[o.it[0]] ? [{ id: o.it[0], oi, i: D.items[o.it[0]], has: isDone(t.id) || objDone(t.id, oi) || !!got[o.it[0]] }] : [])) : []; }
 const traderName = (nn) => Object.values(D.traders).find((t) => t.nn === nn)?.n || nn;
 const mapName = (nn) => D.maps[nn]?.n || (nn === "end-of-the-line" ? "End of the Line" : String(nn).replace(/[-_]+/g, " ").replace(/\b[a-z]/g, (c) => c.toUpperCase()));
 const itemN = (id) => D.items[id]?.n || "Unknown item";
@@ -2076,7 +2081,7 @@ async function buildMap() {
   if (st.lay.labels) for (const lb of c.labels || []) {
     L.marker([lb.p[1], lb.p[0]], { interactive: false, keyboard: false, zIndexOffset: -1000, icon: L.divIcon({ className: "", iconSize: [0, 0], html: `<div class="area" style="transform:translate(-50%,-50%) rotate(${Number(lb.r) || 0}deg);font-size:${Math.max(70, Math.min(140, Number(lb.s) || 100))}%">${esc(lb.t)}</div>` }) }).addTo(mk("labels"));
   }
-  buildQuestLayer(); buildFindLayer();
+  buildQuestLayer(); buildFindLayer(); buildKeyPins();
   applyFloor();
   for (const [k, g] of Object.entries(G)) if (groupOn(k)) g.addTo(map);
   renderLayers(); renderFloors(); renderRaid(); renderFind(); map.on("click", routeClick); routeMap(); if (st.mini) setTimeout(centerMini, 60);
@@ -2096,7 +2101,7 @@ async function buildMap() {
   });
 }
 function prettySwitch(n) { return String(n || "Switch").replace(/^switch_?/i, "").replace(/_/g, " ").replace(/\s+/g, " ").trim().slice(0, 60) || "Switch"; }
-function groupOn(k) { if (k === "find") return true; if (st.questOnly) return k === "quest" || k === "labels" || (k === "mate" && !!st.lay.mate); if (k.startsWith("loot:")) return !!st.loot[k.slice(5)]; return st.lay[k] !== false && st.lay[k] !== undefined ? !!st.lay[k] : false; }
+function groupOn(k) { if (k === "find" || k === "keypin") return true; if (st.questOnly) return k === "quest" || k === "labels" || (k === "mate" && !!st.lay.mate); if (k.startsWith("loot:")) return !!st.loot[k.slice(5)]; return st.lay[k] !== false && st.lay[k] !== undefined ? !!st.lay[k] : false; }
 function questPtsFor(nn, filterId) {
   const keys = new Set([nn, cfgKey(nn)]);
   const out = [];
@@ -2146,6 +2151,7 @@ function buildQuestLayer() {
   const qb = $("#qbanner");
   if (st.focusQuest) { const t = IDX.taskById[st.focusQuest]; $("#qbText").textContent = `Showing: ${t ? t.n : ""} (${pts.length} spot${pts.length === 1 ? "" : "s"} on this map)`; qb.style.display = "flex"; }
   else qb.style.display = "none";
+  $("#kbanner").style.top = st.focusQuest ? "62px" : "10px";
   M.questCount = pts.length;
   buildMateLayer(mo);
   floorMarkers();
@@ -2791,7 +2797,7 @@ function renderHome() {
   const mine = D.tasks.filter((t) => t.fac === "Any" || t.fac === st.faction), k = mine.filter((t) => t.k), kd = k.filter((t) => isDone(t.id)).length;
   const av = mine.filter((t) => taskState(t) === "av").length, ac = mine.filter((t) => isActive(t.id)).length, dn = mine.filter((t) => isDone(t.id)).length;
   const qc = `<section class="hcard"><header><h2>Kappa</h2><button class="lnk" data-hq="ac">Quests</button></header><div class="big">${kd} <span class="muted" style="font-size:18px">of ${k.length}</span></div><div class="meter" role="img" aria-label="${kd} of ${k.length} Kappa quests done"><i style="width:${k.length ? (kd / k.length) * 100 : 0}%"></i></div>` +
-    [["ac", "Tracked", ac], ["av", "Ready to pick up", av], ["dn", "Finished", dn]].map(([v, l, n]) => `<button class="hr" data-hq="${v}"><span>${l}</span><b class="num">${fmt(n)}</b></button>`).join("") + `</section>`;
+    ((l) => (l.length ? `<button class="hr" data-hi="kappa"><span>Collector items</span><b class="num">${l.filter((x) => x.has).length} of ${l.length}</b></button>` : ""))(kapRows()) + [["ac", "Tracked", ac], ["av", "Ready to pick up", av], ["dn", "Finished", dn]].map(([v, l, n]) => `<button class="hr" data-hq="${v}"><span>${l}</span><b class="num">${fmt(n)}</b></button>`).join("") + `</section>`;
   const szn = st.mode === "regular" && LOGS.pvpFrom === "season", news = LS.get("seenPatch", "") === PATCH.v ? "" : `<section class="hcard new14"><header><h2>New in patch 1.4</h2><button class="lnk" id="hNews">Got it</button></header><ul>${(szn ? ["<b>No insurance</b> from traders this season, unless you have the Peacekeeper's Insurance modifier.", "<b>Flea opens after Peacekeeper's global task</b>, and everything on it sells in euros.", "<b>Extract rules changed</b> on Ground Zero, Interchange, Customs, Woods, Shoreline, Lighthouse and Streets. Some open late, are solo only, or belong to UNTAR.", "<b>Vehicle extracts cost euros</b> and no longer raise Fence reputation."] : []).concat(["<b>End of the Line</b> is the new bunker map, with the boss Povodyr. To start its task line, reach loyalty level 2 with Jaeger and contact the port garrison by intercom in the Tour story chapter.", "<b>Peacekeeper takes euros now</b>, with some offers still in dollars.", "<b>Groups are 4 players at most.</b>", "<b>Battle Pass documents</b> count in PvE and PvP alike, with one daily limit shared between them."]).map((x) => `<li>${x}</li>`).join("")}</ul></section>`;
   const fresh = LS.get("seenApp", "") === APP.v ? "" : `<section class="hcard new14"><header><h2>New in Field Kit ${APP.v}</h2><button class="lnk" id="hApp">Got it</button></header><ul>${APP.news.map((x) => `<li>${x}</li>`).join("")}</ul></section>`;
   $("#homeBody").innerHTML = hero + `<div class="hgrid">${fresh}${news}${timers}${raidCard()}${insCard()}${flea}${hide}${qc}</div><div class="crew">${logoImg() || SHIELD}</div>`;
@@ -3118,7 +3124,7 @@ const chartRO = new ResizeObserver(() => drawChart()); chartRO.observe($("#aChar
 
 // ============================== ITEMS ==============================
 const I = { mode: LS.get("imode", "search"), sel: LS.get("isel", null) };
-const IGROUPS = [["prices", "Prices", [["search", "Search"], ["scan", "Item scanner"], ["price", "Price check"], ["keep", "Keep for quests"], ["barters", "Barters"], ["sales", "Flea sales"], ["restock", "Restocks"]]], ["keys", "Keys", [["keys", "My keys"]]], ["hideout", "Hideout", [["hide", "Upgrades"], ["crafts", "Crafts"], ["circle", "Cultist circle"]]]];
+const IGROUPS = [["prices", "Prices", [["search", "Search"], ["scan", "Item scanner"], ["price", "Price check"], ["keep", "Keep for quests"], ["barters", "Barters"], ["sales", "Flea sales"], ["restock", "Restocks"]]], ["keys", "Keys", [["keys", "My keys"]]], ["hideout", "Hideout", [["hide", "Upgrades"], ["crafts", "Crafts"], ["circle", "Cultist circle"]]], ["kappa", "Kappa", [["kappa", "Kappa checker"]]]];
 const groupOf = (m) => IGROUPS.find((g) => g[2].some((x) => x[0] === m)) || IGROUPS[0];
 function renderItemModes() {
   if (!IGROUPS.some((g) => g[2].some((x) => x[0] === I.mode))) I.mode = "search"; LS.set("imode", I.mode);
@@ -3176,6 +3182,8 @@ function renderItemList() {
     html = itemScanHtml();
   } else if (I.mode === "price") {
     html = pricePanelHtml();
+  } else if (I.mode === "kappa") {
+    html = kappaHtml();
   } else if (I.mode === "hide") {
     html = hideoutHtml();
   } else {
@@ -3202,6 +3210,7 @@ function renderItemList() {
   if (I.mode === "price") bindPricePanel();
   if (I.mode === "scan") bindScanMode();
   if (I.mode === "hide") bindHidPanel();
+  if (I.mode === "kappa") bindKappa();
   if (I.mode === "circle") bindCircle();
   $("#iList [data-allcrafts]")?.addEventListener("change", (e) => { I.allCrafts = e.target.checked; renderItemList(); });
   $("#iList [data-alloffers]")?.addEventListener("change", (e) => { I.allOffers = e.target.checked; renderItemList(); });
@@ -3250,6 +3259,25 @@ function keyMapsIdx() {
   // keys the map data doesn't place: fall back to the map named in the key's own name
   for (const i of Object.values(D.items)) if (i.ty.includes("keys") && !km[i.id]) { const n = i.n.toLowerCase(); for (const [k, nn] of [["dorm", "customs"], ["factory", "factory"], ["usec", "woods"], ["sanatorium", "shoreline"], ["health resort", "shoreline"], ["shoreline", "shoreline"], ["ultra", "interchange"], ["obdolbos", "interchange"], ["kiba", "interchange"], ["rb-", "reserve"], ["lab", "the-lab"], ["terragroup", "the-lab"], ["lighthouse", "lighthouse"], ["water treatment", "lighthouse"], ["streets", "streets-of-tarkov"], ["concordia", "streets-of-tarkov"], ["pinewood", "streets-of-tarkov"], ["chekannaya", "streets-of-tarkov"], ["nakatani", "ground-zero"], ["tartowers", "ground-zero"], ["icebreaker", "icebreaker"]]) if (n.includes(k)) { (km[i.id] ||= new Set()).add(nn); break; } }
   IDX.keyMaps = km; return km;
+}
+// every door, container and trunk a key opens, one entry per map: [{ nn, at: [{ p, what }] }], with the most doors first
+function keyDoors(id) {
+  const by = {};
+  for (const m of Object.values(D.maps).sort((a, b) => (cfgKey(b.nn) === b.nn) - (cfgKey(a.nn) === a.nn))) {
+    const k = cfgKey(m.nn); if (!k || (by[k] && by[k].from !== m.nn)) continue;
+    for (const l of m.lk) if (l.k === id && l.p) { const e = (by[k] ||= { nn: k, from: m.nn, at: [] }); if (!e.at.some((x) => Math.hypot(x.p[0] - l.p[0], x.p[1] - l.p[1]) < 2.5 && Math.abs((x.p[2] || 0) - (l.p[2] || 0)) < 2)) e.at.push({ p: l.p, pw: l.pw, what: l.t === "container" ? "container" : l.t === "trunk" ? "car trunk" : "door" }); }
+  }
+  return Object.values(by).sort((a, b) => b.at.length - a.at.length);
+}
+// "2nd Floor, near Dorms"
+function doorWhere(p, nn) {
+  const c = cfgFor(nn), fl = c.layers?.length ? floorName(p, c) || c.baseName || "ground floor" : "";
+  const near = (c.labels || []).map((l) => ({ t: l.t, d: Math.hypot(l.p[0] - p[0], l.p[1] - p[1]) })).sort((a, b) => a.d - b.d)[0];
+  return [fl, near && near.d < 90 ? "near " + near.t : ""].filter(Boolean).join(", ");
+}
+function doorLine(d) { // one map's doors in a few words
+  const kinds = [...new Set(d.at.map((x) => x.what))], w = doorWhere(d.at[0].p, d.nn), same = d.at.every((x) => doorWhere(x.p, d.nn) === w);
+  return `${d.at.length > 1 ? `${d.at.length} ${kinds.length > 1 ? "lock" : kinds[0]}s` : "a " + kinds[0]} on ${mapName(d.nn)}${same && w ? ": " + w : ""}${d.at.some((x) => x.pw) ? " (needs the power on)" : ""}`;
 }
 function keyValue(i) { return bestSell(i)?.p || 0; } // what you'd get for it
 function keyWorth(i) { return Math.max(i.ty.includes("noFlea") ? 0 : i.avg || i.low || 0, i.ts ? i.ts.p : 0, i.base || 0); } // how sought-after it is, sellable or not
@@ -3350,9 +3378,9 @@ function bindScanPanel() {
   $("#kScanCancel")?.addEventListener("click", () => { SCAN.found = null; SCAN.msg = ""; renderItemList(); });
 }
 document.addEventListener("paste", (e) => {
-  if (st.tab !== "items" || !["keys", "price", "hide"].includes(I.mode) || !SCAN.sample || !SCAN.img) return;
+  if (st.tab !== "items" || !["keys", "price", "hide", "kappa"].includes(I.mode) || !SCAN.sample || !SCAN.img) return;
   const f = [...(e.clipboardData?.files || [])].find((x) => /^image\//.test(x.type)); if (!f) return;
-  e.preventDefault(); I.mode === "price" ? scanPrices(async () => f) : I.mode === "hide" ? readHideout(async () => [{ blob: f }]) : scanKeys(async () => f);
+  e.preventDefault(); I.mode === "price" ? scanPrices(async () => f) : I.mode === "hide" ? readHideout(async () => [{ blob: f }]) : I.mode === "kappa" ? readKappa(async () => [{ blob: f }]) : scanKeys(async () => f);
 });
 const KF = { map: LS.get("kfMap", ""), show: LS.get("kfShow", "all"), sort: LS.get("kfSort", "rec") };
 const MAPORDER = Object.keys(MAPCOL);
@@ -3525,13 +3553,13 @@ function hidMissed() {
 }
 const toBlob = (b64, name) => { const bin = atob(b64), u8 = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i); return new Blob([u8], { type: /\.png$/i.test(name) ? "image/png" : "image/jpeg" }); };
 // screenshots from the last 15 minutes that haven't been used for this yet, oldest first
-async function recentShots(max = 8) {
+async function recentShots(max = 8, key = "hidShotAt", how = "Open a station in your hideout, press") {
   if (!desktop?.fs) throw new Error("Reading the screenshot folder needs the installed app. Pick or paste a picture instead.");
   if (!LIVE.dir) LIVE.dir = await findShotsDir();
-  const names = (await desktop.fs.readdir(LIVE.dir).catch(() => [])).filter((e) => e.isFile && /\.(png|jpe?g)$/i.test(e.name)).map((e) => e.name).sort().slice(-30), used = LS.get("hidShotAt", 0), out = [];
+  const names = (await desktop.fs.readdir(LIVE.dir).catch(() => [])).filter((e) => e.isFile && /\.(png|jpe?g)$/i.test(e.name)).map((e) => e.name).sort().slice(-30), used = LS.get(key, 0), out = [];
   for (const n of names) { const t = (await desktop.fs.stat(winJoin(LIVE.dir, n)).catch(() => null))?.mtimeMs; if (t && t > used && Date.now() - t < 15 * 60e3) out.push({ n, t }); }
   out.sort((a, b) => a.t - b.t);
-  if (!out.length) throw new Error("No new screenshots from the last 15 minutes. Open a station in your hideout, press Tarkov's screenshot key, then try again.");
+  if (!out.length) throw new Error("No new screenshots from the last 15 minutes. " + how + " Tarkov's screenshot key, then try again.");
   return Promise.all(out.slice(-max).map(async (x) => ({ t: x.t, blob: toBlob(await desktop.fs.readFile(winJoin(LIVE.dir, x.n), "base64"), x.n) })));
 }
 async function readHideout(getShots) {
@@ -3570,7 +3598,7 @@ function hidPanelHtml() {
     (HID.rows ? `<div style="margin-top:10px"><b>${plural(HID.rows.length, "change")} found.</b> <span class="muted">Untick any it got wrong.${HID.same ? ` ${HID.same} already matched.` : ""}</span></div>${HID.rows.map((x, i) => `<label class="lrow"><input type="checkbox" data-hid="${i}"${x.on ? " checked" : ""}> <span style="flex:1">${esc(IDX.hideById[x.id].n)}</span><span class="num">${x.was ? "level " + x.was : "not built"} → <b>${x.l ? "level " + x.l : "not built"}</b></span></label>`).join("")}<div style="display:flex;gap:6px;margin-top:8px"><button class="btn pri" id="hidSave">Save these levels</button><button class="btn" id="hidNo">Cancel</button></div>` : "") + (HID.busy || !miss.length ? "" : `<div id="hidMiss" style="margin-top:10px;font-size:14px"><b>Didn't see:</b> ${esc(miss.map((h) => h.n).join(", "))}. <span class="muted">Open ${miss.length === 1 ? "it" : "each one"} in game, take a screenshot and read again, or set the level below.</span></div>`) + `</div>`;
 }
 function bindHidPanel() {
-  $("#hidRead")?.addEventListener("click", () => readHideout(recentShots));
+  $("#hidRead")?.addEventListener("click", () => readHideout(() => recentShots()));
   $("#hidPick")?.addEventListener("click", () => $("#hidFile").click());
   $("#hidFile")?.addEventListener("change", (e) => { const f = [...(e.target.files || [])].slice(0, 8); if (f.length) readHideout(async () => f.map((blob) => ({ blob }))); });
   $$("[data-hid]").forEach((c) => c.addEventListener("change", () => (HID.rows[+c.dataset.hid].on = c.checked)));
@@ -3582,6 +3610,56 @@ function bindHidPanel() {
     if (HID.at) LS.set("hidShotAt", HID.at); HID.rows = null; HID.msg = `Saved ${plural(take.length, "station")}. Items those levels needed no longer say keep.`;
     homeChanged(); tickScav(); dirtyTabs.add("ammo"); renderItemList(); if (I.sel) renderItemDetail();
   });
+}
+
+// ============================== KAPPA CHECKER (quests left, and the Collector items; ticks them off from a screenshot of the case they're in) ==============================
+const KAP = { busy: false, msg: "", found: null, same: 0, at: 0 };
+function setKap(ids, on) { const g = kapGot(), t = collector(); for (const id of ids) if (on) g[id] = 1; else { delete g[id]; const x = kapRows().find((y) => y.id === id); if (x && objDone(t.id, x.oi)) { setObj(t.id, x.oi, false); saveProg(); } } setExtra("kappa." + st.mode, g); homeChanged(); dirtyTabs.add("quests"); }
+async function readKappa(getShots) {
+  if (KAP.busy || !SCAN.sample || !SCAN.img) return;
+  KAP.busy = true; KAP.found = null; KAP.msg = "Reading your screenshot…"; renderItemList();
+  try {
+    const mode = st.mode, shots = await getShots(), rows = kapRows(), saw = new Set(); let bad = 0, why = null;
+    const list = rows.map((x, i) => `${i}: ${x.i.s} — ${x.i.n}`).join("\n");
+    for (let k = 0; k < shots.length; k++) {
+      if (shots.length > 1) { KAP.msg = `Reading screenshot ${k + 1} of ${shots.length}…`; renderItemList(); }
+      try {
+        const tiles = await tilesFrom(shots[k].blob);
+        const res = await SCAN.sample.json(`The attached image${tiles.length > 1 ? "s are overlapping tiles of ONE screenshot" : " is a screenshot"} from the game Escape from Tarkov, showing the player's storage: a streamer item case, another case, or the stash. Each item cell shows the item's short name in its top-right corner. Say which of these items are in it (index: short name — full name):\n\n${list}\n\nRules:\n- Report an item only if you can read its short name, or are certain of its picture.\n- Other items will be in view too. Ignore anything that isn't on the list.\n- Never guess. Leave out anything you aren't sure of.\n\nReply with only a JSON array of the index numbers, like [3, 17]. If none are there, reply [].`, { images: tiles, cache: false, modelTier: "default" });
+        for (const x of Array.isArray(res) ? res : []) { const n = Number(x?.i ?? x); if (x != null && Number.isInteger(n) && rows[n]) saw.add(rows[n].id); }
+      } catch (e) { if (["not_granted", "sampling_disabled", "rate_limited"].includes(e?.code)) throw e; bad++; why = e; }
+    }
+    if (bad === shots.length) throw why;
+    if (mode !== st.mode) throw new Error("You switched game mode while it was reading. Try again.");
+    const fresh = kapRows().filter((x) => saw.has(x.id) && !x.has).map((x) => ({ id: x.id, on: true }));
+    KAP.same = saw.size - fresh.length; KAP.at = Math.max(0, ...shots.map((x) => x.t || 0)); KAP.found = fresh.length ? fresh : null;
+    KAP.msg = fresh.length ? "" : saw.size ? `Found ${plural(saw.size, "Collector item")}. ${saw.size === 1 ? "It was already ticked." : "They were all already ticked."}` : "Didn't find any Collector items in that picture. Open the case so the item names are showing, then take the screenshot.";
+    if (!fresh.length && saw.size && KAP.at) LS.set("kapShotAt", KAP.at);
+    if (bad) KAP.msg += ` ${plural(bad, "screenshot")} couldn't be read.`;
+  } catch (e) {
+    const code = e && e.code;
+    KAP.msg = code === "not_granted" || code === "sampling_disabled" ? "Claude isn't allowed for this app, so it can't read screenshots." : code === "rate_limited" ? "Too many reads just now. Try again in a minute." : (e && e.message) || "Couldn't read that.";
+  } finally { KAP.busy = false; renderItemList(); }
+}
+function kappaHtml() {
+  const rows = kapRows(); if (!rows.length) return `<div class="empty">The Collector quest isn't in the data yet. Try Settings, then Update now.</div>`;
+  const k = D.tasks.filter((t) => t.k && t.nn !== "collector" && (t.fac === "Any" || t.fac === st.faction)), kd = k.filter((t) => isDone(t.id)).length, got = rows.filter((x) => x.has), need = rows.filter((x) => !x.has), dis = KAP.busy ? " disabled" : "", az = (a, b) => a.i.n.localeCompare(b.i.n);
+  const bar = (l, n, of, extra) => `<div style="flex:1 1 200px"><div style="display:flex;justify-content:space-between;gap:8px;align-items:baseline"><span>${l}</span><b class="num" style="font-size:17px">${fmt(n)} <span class="muted" style="font-size:14px">of ${fmt(of)}</span></b></div><div class="meter" role="img" aria-label="${n} of ${of}"><i style="width:${of ? (n / of) * 100 : 0}%"></i></div>${extra}</div>`;
+  const row = (x) => { const l = x.has ? [] : [...new Set(looseMaps(x.id).map(([nn]) => mapName(cfgKey(nn) || nn)))]; return `<div class="li" style="cursor:default"><input type="checkbox" data-kap="${esc(x.id)}"${x.has ? " checked" : ""} style="width:18px;height:18px;accent-color:var(--pmc);align-self:center" aria-label="I have ${esc(x.i.n)}"><span class="t" data-open="${esc(x.id)}" style="cursor:pointer">${esc(x.i.n)}</span><span class="r"></span><span class="s">${esc(x.i.s)}${l.length ? ` · can lie around on ${esc(l.slice(0, 3).join(", "))}${l.length > 3 ? ` +${l.length - 3} more` : ""}` : ""}</span></div>`; };
+  return `<div style="padding:12px;border-bottom:1px solid var(--line);display:flex;gap:10px 24px;flex-wrap:wrap">${bar("Collector items", got.length, rows.length, "")}${bar("Kappa quests done", kd, k.length, kd < k.length ? `<button class="lnk" id="kapQ">See what's ready to pick up</button>` : "")}</div>` +
+    (SCAN.sample && SCAN.img ? `<div style="padding:10px 12px;border-bottom:1px solid var(--line)"><b>Tick them off from a screenshot</b><div class="muted" style="font-size:13px;margin:4px 0 8px">Open your streamer item case, press Tarkov's screenshot key, then press Read. If it doesn't fit on one screen, scroll and take another. The pictures go to Claude to be read. Collector only takes items with the found in raid check mark.</div><div style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn pri" id="kapRead"${dis}>Read screenshots</button><button class="btn" id="kapPick"${dis}>Pick pictures</button><input type="file" id="kapFile" accept="${esc((SCAN.types || []).join(","))}" multiple hidden></div>${KAP.msg ? `<div style="margin-top:8px">${esc(KAP.msg)}</div>` : ""}` +
+      (KAP.found ? `<div style="margin-top:10px"><b>${plural(KAP.found.length, "new item")} found.</b> <span class="muted">Untick any it got wrong.${KAP.same ? ` ${KAP.same} ${KAP.same === 1 ? "was" : "were"} already ticked.` : ""}</span></div>${KAP.found.map((x, i) => `<label class="lrow"><input type="checkbox" data-kapf="${i}"${x.on ? " checked" : ""}> ${esc(D.items[x.id].n)}</label>`).join("")}<div style="display:flex;gap:6px;margin-top:8px"><button class="btn pri" id="kapSave">Save</button><button class="btn" id="kapNo">Cancel</button></div>` : "") + `</div>` : "") +
+    (need.length ? `<div class="kgrp"><span>Still need</span><span class="num">${need.length}</span></div>${need.sort(az).map(row).join("")}` : `<div class="empty">You have every Collector item.</div>`) + (got.length ? `<div class="kgrp"><span>Got it</span><span class="num">${got.length}</span></div>${got.sort(az).map(row).join("")}` : "");
+}
+function bindKappa() {
+  $("#kapQ")?.addEventListener("click", () => { Q.kappa = true; $("#qKappa").checked = true; Q.view = "av"; LS.set("qview", "av"); dirtyTabs.add("quests"); showTab("quests"); });
+  $("#kapRead")?.addEventListener("click", () => readKappa(() => recentShots(4, "kapShotAt", "Open your streamer item case, press")));
+  $("#kapPick")?.addEventListener("click", () => $("#kapFile").click());
+  $("#kapFile")?.addEventListener("change", (e) => { const f = [...(e.target.files || [])].slice(0, 4); if (f.length) readKappa(async () => f.map((blob) => ({ blob }))); });
+  $$("[data-kapf]").forEach((c) => c.addEventListener("change", () => (KAP.found[+c.dataset.kapf].on = c.checked)));
+  $("#kapNo")?.addEventListener("click", () => { KAP.found = null; KAP.msg = ""; renderItemList(); });
+  $("#kapSave")?.addEventListener("click", () => { const ids = KAP.found.filter((x) => x.on).map((x) => x.id); setKap(ids, true); if (KAP.at) LS.set("kapShotAt", KAP.at); KAP.found = null; KAP.msg = `Saved ${plural(ids.length, "item")}.`; renderItemList(); if (I.sel) renderItemDetail(); });
+  $$("#iList [data-kap]").forEach((c) => c.addEventListener("change", () => { setKap([c.dataset.kap], c.checked); renderItemList(); if (I.sel) renderItemDetail(); }));
 }
 
 // ============================== ITEM SCANNER (rest the mouse on an item: read its name off the screen, say what it's worth and whether to keep it) ==============================
@@ -3677,9 +3755,10 @@ function scanCard(id) {
   let own = haveOf(id); // parts you already have count towards the lowest levels first
   for (const n of h) { const left = Math.max(0, n.c - own); own = Math.max(0, own - n.c); if (left) rows.push({ t: `KEEP ${fmt(left)} for ${IDX.hideById[n.st]?.n || "hideout"} level ${n.l}${n.fir ? " (found in raid)" : ""}`, c: WARN, k: 1 }); }
   const keep = rows.some((r) => r.k); rows.sort((x, y) => !!y.k - !!x.k); out.push(...rows.slice(0, 4)); if (rows.length > 4) out.push({ t: `and ${rows.length - 4} more`, c: DIM });
-  if (i.ty.includes("keys")) { const u = keyUses(id); if (u.maps.length) out.push({ t: `Opens a door on ${u.maps.map(mapName).join(", ")}${keysOwned()[id] ? " · you have one" : ""}`, c: DIM }); if (u.quests.length) out.push({ t: `KEEP for ${u.quests[0].n}${u.quests.length > 1 ? ` and ${u.quests.length - 1} more` : ""}`, c: GO }); if (u.quests.length) return { title: i.n, lines: out, keep: true }; }
+  if (i.ty.includes("keys")) { const u = keyUses(id); const ds = keyDoors(id), mine = keysOwned()[id] ? "You have one already" : ""; if (ds.length) { out.push(...ds.slice(0, 2).map((d) => ({ t: `Opens ${doorLine(d)}`, c: "#ffd60a" }))); if (ds.length > 2) out.push({ t: `and on ${ds.slice(2).map((d) => mapName(d.nn)).join(", ")}`, c: DIM }); if (mine) out.push({ t: mine, c: DIM }); } else if (u.maps.length) out.push({ t: `Opens a door on ${u.maps.map(mapName).join(", ")}${mine ? " · you have one" : ""}`, c: DIM }); if (u.quests.length) out.push({ t: `KEEP for ${u.quests[0].n}${u.quests.length > 1 ? ` and ${u.quests.length - 1} more` : ""}`, c: GO }); if (u.quests.length) return { title: i.n, lines: out, keep: true }; }
   const mateNeeds = squadNeeds(id); out.push(...mateNeeds.slice(0, 3).map((x) => ({ t: squadNeedText(x), c: "#8fb4ff" })));
-  if (!keep) out.push({ t: mateNeeds.length ? "You don't need it yourself" : h.length ? "You have enough for your hideout" : "No quest or hideout needs it", c: DIM });
+  const kapHas = !isDone(collector()?.id) && kapGot()[id] && !!kapRows().length; if (kapHas) out.push({ t: "You have one saved for Collector" + (keep ? "" : ". Spares can go"), c: DIM });
+  if (!keep && !kapHas) out.push({ t: mateNeeds.length ? "You don't need it yourself" : h.length ? "You have enough for your hideout" : "No quest or hideout needs it", c: DIM });
   out.push(...tradeLines(id));
   return { title: i.n, lines: out, keep };
 }
@@ -3705,6 +3784,7 @@ function onScan(m) {
     if (hit || !m.auto || !SCN.last?.hit) SCN.last = { ms: m.ms, wait: m.auto ? m.wait : null, text, hit: hit?.id || null };
     if (hit) {
       if (SCN.ov === "granted") scanSay({ cmd: "show", id: m.id, ...scanCard(hit.id) }); else scanSay({ cmd: "found", id: m.id });
+      if (D.items[hit.id].ty.includes("keys") && KEYP.id !== hit.id && keyDoors(hit.id).length) pinKey(hit.id);
       if (SCN.log[0]?.id !== hit.id) { SCN.log = [{ id: hit.id, t: Date.now() }, ...SCN.log.filter((x) => x.id !== hit.id)].slice(0, 40); LS.set("scanLog", SCN.log); }
       learnSpot(m, hit.box);
     } else if (!m.auto && SCN.ov === "granted") scanSay({ cmd: "show", id: m.id, title: "Couldn't read that one", lines: [{ t: "Wait for the item's name to pop up, then try again", c: "#b6bfd3" }] });
@@ -3875,9 +3955,10 @@ function renderItemDetail() {
      <div class="pbox"><div class="l">Flea (last / 24h avg)</div><div class="v">${noFlea ? "—" : rub(i.low)}</div><div class="muted" style="font-size:13px">${noFlea ? "Can't be listed" : "avg " + rub(i.avg) + (fleaOpen() ? "" : ` · opens at level ${D.flea?.lvl || 15}`)}</div></div>
      <div class="pbox"><div class="l">Best trader</div><div class="v">${i.ts ? rub(i.ts.p) : "—"}</div><div class="muted" style="font-size:13px">${i.ts ? esc(traderName(i.ts.t)) : ""}</div></div>
    </div>
+   ${((ds) => (ds.length ? `<h3>Opens</h3>${ds.map((d) => `<div class="need" style="align-items:center"><span>${esc(doorLine(d).replace(/^./, (c) => c.toUpperCase()))}</span><button class="btn" style="flex:none" data-kdoor="${esc(d.nn)}">Show on map</button></div>`).join("")}` : ""))(i.ty.includes("keys") ? keyDoors(i.id) : [])}
    ${looseHtml(i.id)}
    ${i.buy.length ? `<h3>Buy from traders</h3>${i.buy.map((o) => `<div class="need"><span>${esc(traderName(o.t))} LL${o.ll}${o.q ? ` · after ${esc(IDX.taskById[o.q]?.n || "a quest")}` : ""}${o.lim ? ` · limit ${o.lim}` : ""}</span><span class="num">${canBuy(o) ? '<span class="pill ok">can buy</span> ' : ""}${cur(o.p, o.c)}</span></div>`).join("")}` : ""}
-   ${qn.length ? `<h3>Quests that want it</h3>${qn.map((n) => { const t = IDX.taskById[n.id]; return `<div class="need"><span><a href="#" data-q="${esc(n.id)}">${esc(t ? t.n : "Quest")}</a>${isDone(n.id) || (n.oi != null && objDone(n.id, n.oi)) ? ' <span class="pill ok">done</span>' : t && isFailed(t.id) ? ' <span class="pill red">failed</span>' : ""}</span><span>${n.any ? `any ${fmt(n.c)} of ${n.any} items` : `× ${fmt(n.c)}`} ${n.fir ? '<span class="pill fir">FIR</span>' : ""}</span></div>`; }).join("")}` : ""}
+   ${qn.length ? `<h3>Quests that want it</h3>${qn.map((n) => { const t = IDX.taskById[n.id]; return `<div class="need"><span><a href="#" data-q="${esc(n.id)}">${esc(t ? t.n : "Quest")}</a>${isDone(n.id) || (n.oi != null && objDone(n.id, n.oi)) ? ' <span class="pill ok">done</span>' : t?.nn === "collector" && kapGot()[i.id] ? ' <span class="pill ok">you have it</span>' : t && isFailed(t.id) ? ' <span class="pill red">failed</span>' : ""}</span><span>${n.any ? `any ${fmt(n.c)} of ${n.any} items` : `× ${fmt(n.c)}`} ${n.fir ? '<span class="pill fir">FIR</span>' : ""}</span></div>`; }).join("")}` : ""}
    ${((l) => (l.length ? `<h3>Squad</h3>${l.map((x) => `<div class="need"><span>${esc(x.n)}, ${esc(x.q)}</span><span>× ${fmt(x.left)} ${x.fir ? '<span class="pill fir">FIR</span>' : ""}</span></div>`).join("")}` : ""))(squadNeeds(i.id))}
    ${hn.length ? `<h3>Hideout</h3>${hn.map((n) => `<div class="need"><span>${esc(IDX.hideById[n.st]?.n || "Station")} level ${n.l}${n.l <= (hideBuilt()[n.st] || 0) ? ' <span class="pill ok">built</span>' : ""}</span><span>× ${fmt(n.c)} ${n.fir ? '<span class="pill fir">FIR</span>' : ""}</span></div>`).join("")}` : ""}
    ${usesHtml(i.id)}
@@ -3887,6 +3968,7 @@ function renderItemDetail() {
   $("#iBack")?.addEventListener("click", () => $("#isplit").classList.remove("showd"));
   $$("[data-q]", box).forEach((a) => a.addEventListener("click", (e) => { e.preventDefault(); openQuest(a.dataset.q); }));
   $$("[data-lm]", box).forEach((a) => a.addEventListener("click", () => findOnMap(i.id, a.dataset.lm)));
+  $$("[data-kdoor]", box).forEach((a) => a.addEventListener("click", () => goKeyDoor(i.id, a.dataset.kdoor)));
   $$("[data-iu]", box).forEach((a) => a.addEventListener("click", (e) => { e.preventDefault(); selectItem(a.dataset.iu); box.scrollTop = 0; }));
 }
 
@@ -3990,6 +4072,37 @@ function tickScav() {
   }
 }
 $("#scavChip").addEventListener("click", () => { closeRaidLog(); showTab("home"); });
+
+// ============================== THE DOOR A KEY OPENS (pinned when you point at a key in game, or from the key's own page) ==============================
+const KEYP = { id: null };
+const keyDot = '<div style="width:26px;height:26px;border-radius:50%;background:#ffd60a;border:2px solid #1a1400;box-shadow:0 0 0 3px #ffd60a55;display:grid;place-items:center"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#1a1400" stroke-width="3" stroke-linecap="round"><circle cx="7" cy="12" r="4.5"/><path d="M11.5 12H22M18 12v4.5"/></svg></div>';
+function pinKey(id) { KEYP.id = id; if (M.map) buildKeyPins(); }
+function buildKeyPins() {
+  if (!M.map) return;
+  M.groups.keypin?.remove(); delete M.groups.keypin; M.fl = (M.fl || []).filter((e) => e.k !== "keypin");
+  const box = $("#kbanner"), i = KEYP.id && D.items[KEYP.id], ds = i ? keyDoors(i.id) : []; if (!ds.length) { box.style.display = "none"; return; }
+  const here = ds.find((d) => d.nn === cfgKey(st.map)), cf = cfgFor(st.map), floored = !!cf.layers?.length;
+  if (here) {
+    const g = (M.groups.keypin = L.layerGroup());
+    for (const x of here.at) {
+      const m = L.marker(pos(x.p), { icon: L.divIcon({ className: "", iconSize: [26, 26], iconAnchor: [13, 13], html: keyDot }), zIndexOffset: 1200 }).bindTooltip(i.s).bindPopup(popHtml(i.n, [doorWhere(x.p, here.nn), x.what === "door" ? "Locked door" : x.what === "container" ? "Locked container" : "Car trunk", x.pw ? "Needs power on" : ""], `<div style="margin-top:6px"><button class="btn" data-oitem="${esc(i.id)}">Open key</button></div>`)).addTo(g);
+      if (floored) M.fl.push({ k: "keypin", layer: m, p: x.p, lv: floorsOf(x.p, cf) });
+    }
+    g.addTo(M.map); floorMarkers();
+  }
+  const w = here && here.at.length === 1 ? doorWhere(here.at[0].p, here.nn) : "";
+  box.innerHTML = `<span><b>${esc(i.s)}</b>${here ? ": " + esc(w || `${here.at.length} ${here.at.every((x) => x.what === "door") ? "doors" : "spots"}`) : " isn't for this map"}</span>` + ds.slice(0, 2).map((d) => `<button class="btn pri" data-kgo="${esc(d.nn)}">${d === here ? "Show me" : esc(mapName(d.nn))}</button>`).join("") + `<button class="btn" id="kpClear">Clear</button>`;
+  box.style.top = $("#qbanner").style.display === "flex" ? "62px" : "10px"; box.style.display = "flex";
+  $$("[data-kgo]", box).forEach((b) => b.addEventListener("click", () => goKeyDoor(KEYP.id, b.dataset.kgo)));
+  $("#kpClear").addEventListener("click", () => { KEYP.id = null; buildKeyPins(); renderFloors(); });
+}
+async function goKeyDoor(id, nn) {
+  KEYP.id = id; st.focusQuest = null; if (st.tab !== "map") showTab("map");
+  if (cfgKey(st.map) !== nn || !M.map) { st.map = nn; LS.set("map", nn); st.floor = null; renderMapPick(); await buildMap(); } else buildKeyPins();
+  const d = keyDoors(id).find((x) => x.nn === nn); if (!d || !M.map) return;
+  goFloor(d.at.map((x) => x.p));
+  const b = L.latLngBounds(d.at.map((x) => L.latLng(pos(x.p)))); setTimeout(() => M.map && M.map.flyToBounds(b, { maxZoom: 3.5, duration: 0.6, paddingTopLeft: [padL(), 60], paddingBottomRight: [120, 60] }), 60);
+}
 
 // ============================== FIND AN ITEM ON THE MAP (loose spawn spots, from tarkov.dev) ==============================
 const FIND = { id: null };
