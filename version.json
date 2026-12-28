@@ -1,9 +1,9 @@
 {
- "version": "1.9.8",
- "date": "2026-12-27",
- "notes": "Point at an injector and the card says what it's good for, what it does and for how long, and the downside.",
+ "version": "1.9.9",
+ "date": "2026-12-28",
+ "notes": "Flea prices from your screen are read right even with offers in other currencies on it.",
  "files": {
-  "index.html": "5f3db55eb37f3b58c531bb32661a00f8ec0fedac7328ef2643d844ef4e908aef",
+  "index.html": "1f9f798aec87e97a6a91b358ce4a7f48cccb8d7e1398111a3c127c6dc48a89e6",
   "maps/Customs.svg": "7c4713ff1d97fdcc92a8440b8c77ec68672e0f23577c1c4de4d7913fd402f7f0",
   "maps/Factory.svg": "c8e576ca7974e086b78151f9bff532b5a99b2fc4a130b080e5be030236bc07bd",
   "maps/GroundZero.svg": "2a7bc873fa9270ec0bef99476145066ca76d17a05c36753fa93f781f3b970c4a",
