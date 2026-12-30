@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Tarkov Field Kit</title>
-<meta name="tfk-version" content="1.9.9">
+<meta name="tfk-version" content="1.10.0">
 <meta name="claude:search" content="Escape from Tarkov companion app for a Windows PC, in midnight blue with red and white accents. Interactive maps with extracts, keys, bosses and loot, a quest tracker that reads the game's logs, a raid planner, ammo chart, live item prices, keys, hideout shopping list, flea sales log, Scav and raid timers, an item scanner that shows a card beside whatever you point at, and squad sync with a buddy. Installs as a desktop app that can sit on top of the game.">
 <script type="application/json" id="claude-artifacts-manifest">{"permissions": ["full-access", "overlay", "shortcuts", "menu-bar", "notifications"]}</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -670,6 +670,7 @@ svg.leaflet-image-layer.leaflet-interactive path {
 		print-color-adjust: exact;
 		}
 	}
+.leaflet-fade-anim .matetip{transition:none}
 </style>
 <style>
 /* LOOK: Patriot Esports. A squadron patch: a black recon jet on a blue disc with a red, white and blue trail. Midnight ground, white type. Blue is
@@ -1006,6 +1007,7 @@ body.mini .ledge,body.mini .rfoldb{display:none!important}
 .cpick input{width:42px;height:32px;padding:2px;border:1px solid var(--line);border-radius:8px;background:var(--panel2);cursor:pointer}
 .logop{width:72px;height:72px;border-radius:10px;border:1px dashed var(--line3);display:grid;place-items:center;flex:none;padding:6px}.logop svg,.logop img{width:58px;height:58px;object-fit:contain;display:block}.logop.over{border-color:var(--hot);background:var(--sel)}
 .new14{grid-column:1/-1}.new14 ul{margin:0;padding:0 0 0 18px;display:grid;gap:6px;color:var(--dim)}.new14 b{color:var(--ink)}
+.leaflet-fade-anim .matetip{transition:none}
 </style>
 </head>
 <body>
@@ -1681,7 +1683,7 @@ const st = {
   mini: false, miniKey: LS.get("miniKey", "B"), scanKey: LS.get("scanKey", "S"), miniAuto: LS.get("miniAuto", false),
 };
 st.lay.mate ??= true; st.lay.val ??= true; // buddies' quests, on unless switched off
-const APP = { v: "1.9.9", repo: 1512775409, news: ["<b>Flea prices read better.</b> Your flea screen is read right even with offers in dollars, euros or GP coins on it, or when some rows are hard to read.", "<b>Injectors explained.</b> Point at an injector and the card says what it's good for, what it does and for how long, and the downside.", "<b>Lists read right.</b> In a menu like the ammo you can load, the card is for the row you're pointing at.", "<b>Flea prices you can trust more.</b> The card now shows the price you'll see on the flea, lowest and average, how old it is, and what you'd keep after the fee. Field Kit checks for new prices every couple of minutes, not every 3 hours. Open an item's flea page and Field Kit picks up the real price from your screen for the next few hours.", "<b>Best rounds on a gun's card.</b> Point at a gun and the card lists the three rounds that go through the most armor, with where to get each one. If you can't buy any of those, it adds the best one you can.", "<b>The scanner reads long names.</b> Guns, magazines, rounds and anything else with a caliber in its name now get their card, also when Windows misreads the caliber or the gun is a factory build like the Mescalero, which shows its own price.", "<b>Valuable loose loot on the map.</b> Cyan dots mark spots where bitcoins, LEDX, graphics cards, keycards and the like can spawn. The raid panel lists the closest ones after each position screenshot. Pick what counts as valuable, or switch it off, under Route and layers.", "<b>Survived or died, by itself.</b> Field Kit reads the end screen after a raid and marks how it went. If it misses one, you can still click it here or in the raid history.", "<b>Your buddy on the map.</b> In a raid together, a red arrow shows where his last position screenshot was. You both need 1.9.0 and squad sync.", "<b>Trader levels from a screenshot.</b> Settings, Game, Trader levels. Buying and trade tips then go by your real levels.", "<b>Update notice.</b> Home tells you when a newer Field Kit is out.", "<b>Less to look after.</b> The packing list clears after each PMC raid, and your hotkeys and alert choices are backed up with your progress.", "<b>Fixed:</b> a kill count that isn't finished can't tick the objective, spots ticked by a position screenshot come off if you had to survive and didn't, and the map no longer opens tiny when the photo can't download."] };
+const APP = { v: "1.10.0", repo: 1512775409, news: ["<b>Your buddy's arrow moves right away.</b> When he presses his screenshot key in a raid, his arrow moves on your map about a second later. Before, it could take up to a minute, or wait until you took one too. The label says how many seconds old his spot is.", "<b>Flea prices read better.</b> Your flea screen is read right even with offers in dollars, euros or GP coins on it, or when some rows are hard to read.", "<b>Injectors explained.</b> Point at an injector and the card says what it's good for, what it does and for how long, and the downside.", "<b>Lists read right.</b> In a menu like the ammo you can load, the card is for the row you're pointing at.", "<b>Flea prices you can trust more.</b> The card now shows the price you'll see on the flea, lowest and average, how old it is, and what you'd keep after the fee. Field Kit checks for new prices every couple of minutes, not every 3 hours. Open an item's flea page and Field Kit picks up the real price from your screen for the next few hours.", "<b>Best rounds on a gun's card.</b> Point at a gun and the card lists the three rounds that go through the most armor, with where to get each one. If you can't buy any of those, it adds the best one you can.", "<b>The scanner reads long names.</b> Guns, magazines, rounds and anything else with a caliber in its name now get their card, also when Windows misreads the caliber or the gun is a factory build like the Mescalero, which shows its own price.", "<b>Valuable loose loot on the map.</b> Cyan dots mark spots where bitcoins, LEDX, graphics cards, keycards and the like can spawn. The raid panel lists the closest ones after each position screenshot. Pick what counts as valuable, or switch it off, under Route and layers.", "<b>Survived or died, by itself.</b> Field Kit reads the end screen after a raid and marks how it went. If it misses one, you can still click it here or in the raid history.", "<b>Your buddy on the map.</b> In a raid together, a red arrow shows where his last position screenshot was. You both need 1.9.0 and squad sync.", "<b>Trader levels from a screenshot.</b> Settings, Game, Trader levels. Buying and trade tips then go by your real levels.", "<b>Update notice.</b> Home tells you when a newer Field Kit is out.", "<b>Less to look after.</b> The packing list clears after each PMC raid, and your hotkeys and alert choices are backed up with your progress.", "<b>Fixed:</b> a kill count that isn't finished can't tick the objective, spots ticked by a position screenshot come off if you had to survive and didn't, and the map no longer opens tiny when the photo can't download."] };
 let D = null; // dataset
 let desktop = null;
 let prog = loadProg();
@@ -2223,12 +2225,12 @@ const dotHtml = (kind) => `<div style="width:${kind === "mate" ? 24 : 20}px;heig
 // where a buddy last took a position screenshot in the raid you're both in
 const mateSpot = (m) => { const l = m.l; if (!l || l.g !== st.mode || Date.now() - l.t > 20 * 60e3 || !inRaid() || !lastRaid || cfgKey(l.m) !== cfgKey(lastRaid.nn)) return null; const me = RAID.sid || ""; return l.r && me && l.r[0] !== "L" && me[0] !== "L" && l.r !== me ? null : l; };
 function drawMates() {
-  M.mates?.remove(); M.mates = null; if (!M.map || !D || !st.lay.mate) return; const c = cfgFor(st.map), g = L.layerGroup(); let add = c?.rot || 0; if (add === 90 || add === 270) add += 180; let n = 0;
+  M.mates?.remove(); document.querySelectorAll(".matetip").forEach((e) => e.remove()); M.mates = null; if (!M.map || !D || !st.lay.mate) return; const c = cfgFor(st.map), g = L.layerGroup(); let add = c?.rot || 0; if (add === 90 || add === 270) add += 180; let n = 0;
   for (const m of mates()) {
     const l = mateSpot(m); if (!l || cfgKey(l.m) !== cfgKey(st.map)) continue; n++;
-    const min = Math.floor((Date.now() - l.t) / 60000), me = LIVE.me && cfgKey(LIVE.me.nn) === cfgKey(st.map) && LIVE.me.t > tsMs(RAID.start) - 60e3 ? LIVE.me.p : null, fl = c?.layers?.length ? floorName(l.p, c) : "";
-    const txt = [m.n, me ? metres(Math.hypot(me[0] - l.p[0], me[1] - l.p[1])) : "", fl, min < 1 ? "just now" : `${min} min ago`].filter(Boolean).join(" · ");
-    L.marker(pos(l.p), { zIndexOffset: 4500, opacity: min >= 5 ? 0.55 : 1, icon: L.divIcon({ className: "", iconSize: [30, 30], iconAnchor: [15, 15], html: `<svg width="30" height="30" viewBox="0 0 34 34" style="transform:rotate(${l.w + add}deg);filter:drop-shadow(0 0 3px #000)"><circle cx="17" cy="17" r="15" fill="rgba(255,47,61,.2)" stroke="${MATE}" stroke-width="1.5"/><path d="M17 4 L24 24 L17 20 L10 24 Z" fill="${MATE}" stroke="#fff" stroke-width="1.5" stroke-linejoin="round"/></svg>` }) }).bindTooltip(esc(txt), { permanent: true, direction: "bottom", offset: [0, 12], className: "matetip" }).addTo(g);
+    const sec = Math.max(0, Math.round((Date.now() - l.t) / 1000)), min = Math.floor(sec / 60), me = LIVE.me && cfgKey(LIVE.me.nn) === cfgKey(st.map) && LIVE.me.t > tsMs(RAID.start) - 60e3 ? LIVE.me.p : null, fl = c?.layers?.length ? floorName(l.p, c) : "";
+    const txt = [m.n, me ? metres(Math.hypot(me[0] - l.p[0], me[1] - l.p[1])) : "", fl, sec < 5 ? "just now" : sec < 60 ? `${sec}s ago` : `${min} min ago`].filter(Boolean).join(" · ");
+    L.marker(pos(l.p), { zIndexOffset: 4500, opacity: min >= 2 ? 0.55 : 1, icon: L.divIcon({ className: "", iconSize: [30, 30], iconAnchor: [15, 15], html: `<svg width="30" height="30" viewBox="0 0 34 34" style="transform:rotate(${l.w + add}deg);filter:drop-shadow(0 0 3px #000)"><circle cx="17" cy="17" r="15" fill="rgba(255,47,61,.2)" stroke="${MATE}" stroke-width="1.5"/><path d="M17 4 L24 24 L17 20 L10 24 Z" fill="${MATE}" stroke="#fff" stroke-width="1.5" stroke-linejoin="round"/></svg>` }) }).bindTooltip(esc(txt), { permanent: true, direction: "bottom", offset: [0, 12], className: "matetip" }).addTo(g);
   }
   if (n) M.mates = g.addTo(M.map);
 }
@@ -2989,8 +2991,9 @@ function fixMate(id, j, t) {
 }
 const mates = () => (SYNC.cfg ? LS.get("syncMates", []) : []);
 async function syncNow(loud) {
-  clearTimeout(SYNC.t); if (!SYNC.cfg) return; SYNC.t = setTimeout(syncNow, SYNC.fails > 3 ? 5 * 60e3 : D && inRaid() && mates().some((m) => Date.now() - m.t < 15 * 60e3 && m.av && semver(m.av) >= semver("1.9.0")) ? 12e3 : 60e3); // quicker in a raid with a buddy around
-  if (SYNC.busy || !desktop?.childProcess || (await permState()) !== "granted" || !fileReady) return;
+  clearTimeout(SYNC.t); if (!SYNC.cfg) return; SYNC.t = setTimeout(syncNow, SYNC.fails > 3 ? 5 * 60e3 : D && inRaid() && matesOn() && !STREAM.live ? 12e3 : 60e3); // quicker in a raid with a buddy around
+  if (SYNC.busy) { SYNC.again = true; return; }
+  if (!desktop?.childProcess || (await permState()) !== "granted" || !fileReady) return;
   SYNC.busy = true; const cfg = SYNC.cfg, before = SYNC.err;
   try {
     const { room } = await syncKeys(), mine = JSON.stringify(syncMine());
@@ -2999,14 +3002,50 @@ async function syncNow(loud) {
       await desktop.fs.mkdir(DIR, { recursive: true }); await desktop.fs.writeFile(DIR + "/sync.json", JSON.stringify({ t: Date.now(), d: await seal(JSON.parse(mine)) }), "utf8");
       await dbCall(room + "/" + cfg.id, "PUT", file); if (SYNC.cfg !== cfg) return; SYNC.sent = mine; SYNC.sentAt = Date.now();
     }
-    const all = JSON.parse(await dbCall(room)) || {}, l = []; if (SYNC.cfg !== cfg) return;
-    for (const [id, e] of Object.entries(all).slice(0, 12)) { if (id === cfg.id || !e?.d || Date.now() - e.t > 30 * 864e5) continue; try { l.push(fixMate(id, await unseal(e.d), e.t)); } catch {} }
-    l.sort((a, b) => (a.id < b.id ? -1 : 1)); const bare = (x) => JSON.stringify(x.map((m) => ({ ...m, l: 0, t: 0 }))), gone = LS.get("syncMates", []), fresh = bare(l) !== bare(gone); LS.set("syncMates", l); drawMates();
-    for (const m of l) if (!gone.some((x) => x.id === m.id)) toast(`Linked with ${m.n}`, 5000);
+    const all = STREAM.live ? STREAM.all : JSON.parse(await dbCall(room)) || {}; if (SYNC.cfg !== cfg) return;
+    const fresh = await takeSquad(all, cfg); if (fresh == null) return;
     SYNC.at = Date.now(); SYNC.err = ""; SYNC.fails = 0; if (fresh) syncChanged(); else if (before || loud) syncRedraw();
   } catch (e) {
     SYNC.fails++; SYNC.err = /^offline/.test(e.message) ? "Can't reach the database right now. It keeps trying." : e.message; if (SYNC.err !== before || loud) syncRedraw();
-  } finally { SYNC.busy = false; squadChip(); if (SYNC.cfg !== cfg) syncNow(true); }
+  } finally { SYNC.busy = false; squadChip(); if (SYNC.cfg !== cfg) syncNow(true); else if (SYNC.again) { SYNC.again = false; clearTimeout(SYNC.t); SYNC.t = setTimeout(syncNow, 100); } }
+}
+// reads every buddy's entry and puts them on the map. Says whether anything but their position changed
+async function takeSquad(all, cfg) {
+    const l = [];
+    for (const [id, e] of Object.entries(all).slice(0, 12)) { if (id === cfg.id || !e?.d || Date.now() - e.t > 30 * 864e5) continue; try { l.push(fixMate(id, await unseal(e.d), e.t)); } catch {} }
+    if (SYNC.cfg !== cfg) return null;
+    l.sort((a, b) => (a.id < b.id ? -1 : 1)); const bare = (x) => JSON.stringify(x.map((m) => ({ ...m, l: 0, t: 0 }))), gone = LS.get("syncMates", []), fresh = bare(l) !== bare(gone); LS.set("syncMates", l); drawMates();
+    for (const m of l) if (!gone.some((x) => x.id === m.id)) toast(`Linked with ${m.n}`, 5000);
+    return fresh;
+}
+// In a raid with a buddy around, one connection to the database stays open and it tells us the moment someone's entry changes.
+// If that can't be had, the check every 12 seconds goes on as before
+const STREAM = { p: null, cfg: null, live: false, all: null, next: 0, fails: 0 };
+const matesOn = () => mates().some((m) => Date.now() - m.t < 15 * 60e3);
+function streamStop() { const p = STREAM.p; Object.assign(STREAM, { p: null, cfg: null, live: false, all: null }); if (p) try { Promise.resolve(p.kill()).catch(() => {}); } catch {} }
+async function streamTick() {
+  const c = SYNC.cfg, want = !!(c && D && fileReady && SYNC.at && !SYNC.err && desktop?.childProcess && inRaid() && matesOn());
+  if (STREAM.p && (!want || STREAM.cfg !== c)) streamStop();
+  if (!want || STREAM.p || STREAM.opening || Date.now() < STREAM.next) return;
+  STREAM.opening = true;
+  try {
+    const { room } = await syncKeys(), bin = (await desktop.os.platform()) === "win32" ? "curl.exe" : "curl"; if (SYNC.cfg !== c) return;
+    const p = desktop.childProcess.spawn(bin, ["-sS", "-N", "-L", "--proto", "=https", "--speed-limit", "1", "--speed-time", "75", "-H", "Accept: text/event-stream", `https://${c.u}/squads/${room}.json`]), t0 = Date.now(); let buf = "";
+    STREAM.p = p; STREAM.cfg = c;
+    const over = () => { if (STREAM.p !== p) return; STREAM.fails = Date.now() - t0 > 60e3 ? 0 : STREAM.fails + 1; STREAM.next = Date.now() + Math.min(300e3, 3000 * 2 ** STREAM.fails); streamStop(); syncSoon(); };
+    p.on("error", over); p.on("close", over); p.on("exit", () => setTimeout(over, 300));
+    p.stdout.on("data", (d) => { if (STREAM.p !== p) return; buf += String(d).replace(/\r/g, ""); if (buf.length > 3e6) return over(); let i; while ((i = buf.indexOf("\n\n")) >= 0) { const m = buf.slice(0, i); buf = buf.slice(i + 2); streamGot(m, c); } });
+  } catch { STREAM.next = Date.now() + 60e3; } finally { STREAM.opening = false; }
+}
+function streamGot(msg, c) {
+  const ev = /^event: *(.+)$/m.exec(msg)?.[1], data = /^data: *(.+)$/m.exec(msg)?.[1]; if (ev === "cancel" || ev === "auth_revoked") return streamStop(); if (ev !== "put" && ev !== "patch") return;
+  let j; try { j = JSON.parse(data); } catch { return; }
+  const path = String(j?.path || "").split("/").filter(Boolean), set = (o, k, v) => { if (v == null) delete o[k]; else o[k] = v; };
+  if (!path.length) { if (ev === "put") STREAM.all = { ...(j.data || {}) }; else for (const [k, v] of Object.entries(j.data || {})) set((STREAM.all ||= {}), k, v); }
+  else if (STREAM.all && path.length === 1) { if (ev === "put") set(STREAM.all, path[0], j.data); else STREAM.all[path[0]] = { ...STREAM.all[path[0]], ...j.data }; }
+  else return streamStop(); // an entry is always written whole
+  STREAM.live = true; if (path.length && path[0] === c.id) return; // that's us
+  takeSquad(STREAM.all, c).then((fresh) => { if (fresh == null) return; SYNC.at = Date.now(); if (fresh) syncChanged(); squadChip(); }).catch((e) => console.warn("squad", e));
 }
 function syncSoon() { if (!SYNC.cfg) return; clearTimeout(SYNC.t); SYNC.t = setTimeout(syncNow, 4000); }
 // don't redraw a form somebody is typing in
@@ -3027,7 +3066,7 @@ function newerCard() {
   const n = newer(); if (!n || LS.get("hideVer", "") === n.v) return "";
   return `<section class="hcard new14" id="newVer"><header><h2>Field Kit ${esc(n.v)} is out</h2><button class="lnk" id="hNewer">Hide</button></header>${n.notes ? `<p style="margin:0 0 8px">${esc(n.notes)}</p>` : ""}<p class="muted" style="margin:0;font-size:13px">You're on ${APP.v}. Right-click Field Kit in the tray, choose Exit, open it again and click Allow. Still on ${APP.v} after that? Ask Claude to update your Tarkov Field Kit from GitHub, then do it once more.</p></section>`;
 }
-function setSync(c) { SYNC.cfg = c; SYNC.keys = null; SYNC.sent = ""; SYNC.err = ""; SYNC.at = 0; SYNC.fails = 0; LS.set("syncMates", []); setExtra("sync", c); squadChip(); syncChanged(); if (c) syncNow(true); else clearTimeout(SYNC.t); }
+function setSync(c) { streamStop(); SYNC.cfg = c; SYNC.keys = null; SYNC.sent = ""; SYNC.err = ""; SYNC.at = 0; SYNC.fails = 0; LS.set("syncMates", []); setExtra("sync", c); squadChip(); syncChanged(); if (c) syncNow(true); else clearTimeout(SYNC.t); }
 // top bar: a green dot when your buddy's app has checked in lately
 function squadChip() {
   const b = $("#sqChip"), l = mates(); b.style.display = SYNC.cfg && !st.mini ? "" : "none"; if (!SYNC.cfg) return;
@@ -5561,7 +5600,7 @@ async function liveTick() {
     LS.set("me", LIVE.me);
     autoVisit(LIVE.me);
     if (LIVE.trash && desktop.shell) desktop.shell.trashItem(winJoin(LIVE.dir, pos2.f)).catch(() => {});
-    await showMe(true); routeShot(); drawMates(); if (SYNC.cfg && LS.get("sharePos", true)) { clearTimeout(SYNC.t); SYNC.t = setTimeout(syncNow, 300); }
+    await showMe(true); routeShot(); drawMates(); if (SYNC.cfg && LS.get("sharePos", true)) { clearTimeout(SYNC.t); SYNC.t = setTimeout(syncNow, 50); }
   } catch (e) { console.warn("live", e); }
 }
 function pointInPoly(x, z, poly) { let inside = false; for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) { const [xi, zi] = poly[i], [xj, zj] = poly[j]; if ((zi > z) !== (zj > z) && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) inside = !inside; } return inside; }
@@ -5609,9 +5648,9 @@ function startLive() {
   if (LIVE.timer || !desktop?.fs) return;
   let busy = false;
   LIVE.timer = setInterval(async () => { if (busy) return; busy = true; try { await liveTick(); } finally { busy = false; } }, 400);
-  setInterval(raidWatch, 3000); raidWatch();
+  setInterval(raidWatch, 3000); raidWatch(); setInterval(streamTick, 2000);
   setInterval(tickRaidClock, 1000); setInterval(tickScav, 1000); setInterval(tickIns, 60e3);
-  setInterval(() => { renderLiveChip(); drawMates(); }, 10000);
+  setInterval(() => { renderLiveChip(); drawMates(); }, 5000);
   liveTick(); renderLiveChip();
 }
 

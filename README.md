@@ -60,7 +60,7 @@ To start a squad of your own, one person needs a free [Firebase](https://console
 
 On the map, a plain orange dot is your quest, an orange dot with a red ring is your buddy's, and a pink dot is one you both need.
 
-In a raid together, a red arrow shows where your buddy took his last position screenshot, and he sees yours. You can switch yours off under Squad sync.
+In a raid together, a red arrow shows where your buddy took his last position screenshot, and he sees yours. It moves about a second after he presses the key, and the label says how old the spot is. The game only gives a position when a screenshot is taken, so press it often. You can switch yours off under Squad sync.
 
 Only your game name, the quests you're on, how far along they are and, during a raid, that last position get shared, and they're encrypted with the squad code. Anyone with the code can join, so only send it to people you play with.
 
@@ -71,7 +71,7 @@ Only your game name, the quests you're on, how far along they are and, during a 
 - Runs `curl.exe` to download data from `json.tarkov.dev` and map pictures from `assets.tarkov.dev` and `maps.tarkov.dev`
 - Runs `curl.exe` every few hours to read this repository's `version.json` through `api.github.com`, so it can tell you when a newer version is out. Nothing about you is sent, and it never updates itself
 - Runs `powershell.exe` with `scan.ps1`, a small helper the app writes to its own folder, while the item scanner or automatic ticking is on. It takes a picture of the area around the mouse (by itself only when Tarkov is the window in front, or when you press the scan key), reads the text with Windows' own text recognition, and draws the item card. When it sees flea market offers near your mouse, it reads the game window once to note that item's lowest price, and keeps its last 8 readings in `flea-reads.json` with other players' names blanked out. In a raid it also reads the pop-ups in the bottom right corner of the game, to tick finished objectives, and the upper part of the game's screen while the mouse pointer is showing and for a couple of minutes after the raid, to note whether you survived. The pictures stay in memory and are never saved or sent. The words of the last 60 item names it couldn't match are kept in `scan-misses.json` in that folder, so a miss can be looked into, and that file isn't sent anywhere
-- Runs `curl.exe` to send and fetch squad progress, only if you join or start a squad, and only with that squad's own Firebase database
+- Runs `curl.exe` to send and fetch squad progress, only if you join or start a squad, and only with that squad's own Firebase database. In a raid with a buddy, one of these stays connected to that database so his position arrives right away; it closes when the raid ends
 - Writes only to the `TarkovFieldKit` folder in your user folder
 - Moves position screenshots to the Recycle Bin, only if you switch that on in Settings
 - Sends a screenshot to Claude only when you use price check, key scan, the Kappa checker, hideout reading or trader level reading
