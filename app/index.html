@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Tarkov Field Kit</title>
-<meta name="tfk-version" content="1.11.0">
+<meta name="tfk-version" content="1.11.1">
 <meta name="claude:search" content="Escape from Tarkov companion app for a Windows PC, in midnight blue with red and white accents. Interactive maps with extracts, keys, bosses and loot, a quest tracker that reads the game's logs, a raid planner, ammo chart, live item prices, keys, hideout shopping list, flea sales log, Scav and raid timers, an item scanner that shows a card beside whatever you point at, and squad sync with a buddy. Installs as a desktop app that can sit on top of the game.">
 <script type="application/json" id="claude-artifacts-manifest">{"permissions": ["full-access", "overlay", "shortcuts", "menu-bar", "notifications"]}</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -1683,7 +1683,7 @@ const st = {
   mini: false, miniKey: LS.get("miniKey", "B"), scanKey: LS.get("scanKey", "S"), miniAuto: LS.get("miniAuto", false),
 };
 st.lay.mate ??= true; st.lay.val ??= true; // buddies' quests, on unless switched off
-const APP = { v: "1.11.0", repo: 1512775409, news: ["<b>Pick your route on the raid plan.</b> Tick what you're bringing, or press Add to route on a quest, then Plan route. It takes just those to the map. Press nothing and it still plans every quest there.", "<b>Ticked objectives stay ticked.</b> After a reinstall, or in a second copy of Field Kit, the first sync could wipe every objective you'd checked off if you had prestiged before.", "<b>Hideout screenshots are left alone.</b> The screenshot cleanup could take one for a raid position and throw it out. It only touches ones taken in a raid now."] };
+const APP = { v: "1.11.1", repo: 1512775409, news: ["<b>Pick your route on the raid plan.</b> Tick what you're bringing, or press Add to route on a quest, then Plan route. It takes just those to the map. Press nothing and it still plans every quest there.", "<b>Ticked objectives stay ticked.</b> After a reinstall, or in a second copy of Field Kit, the first sync could wipe every objective you'd checked off if you had prestiged before. If that happened to you and yesterday's copy of your progress still has them, they're put back by themselves.", "<b>Hideout screenshots are left alone.</b> The screenshot cleanup could take one for a raid position and throw it out. It only touches ones taken in a raid now."] };
 let D = null; // dataset
 let desktop = null;
 let prog = loadProg();
@@ -1736,6 +1736,20 @@ function saveFile() {
 function saveProg() { prog.t = Date.now(); LS.set("prog." + st.mode, prog); saveFile(); syncSoon(); }
 function setExtra(k, v) { LS.set(k, v); LS.set("xt", Date.now()); saveFile(); }
 function applyExtra(x) { for (const k of EXTRA) if (x && x[k] != null) LS.set(k, x[k]); st.level = LS.get("level", st.level); st.faction = LS.get("faction", st.faction); for (const k of ["mods", "key", "ghostKey", "priceKey", "scanKey", "miniKey"]) st[k] = LS.get(k, st[k]); RAID.alert = LS.get("matchAlert", RAID.alert); applyLook(); applyLogo().then(setIcons); }
+// Versions before 1.11.0 could wipe every checked-off part of your quests. A finished quest keeps its checks, so if yesterday's copy has them and
+// today's doesn't, that's what happened: once, put back what that copy still has
+async function wipedBack() {
+  if (LS.get("wipedBack", 0)) return; let all = null, n = 0;
+  try { all = JSON.parse(await desktop.fs.readFile(DIR + "/progress.previous.json", "utf8")); } catch {}
+  for (const m of ["regular", "pve"]) {
+    const b = all?.[m], p = LS.get("prog." + m, null); if (!b?.obj || !p?.done) continue; fixProg(p); fixProg(b);
+    const both = Object.keys(b.obj).filter((id) => b.done[id] && p.done[id]), lost = both.filter((id) => !p.obj[id]); if (lost.length < 2 || lost.length < both.length * 0.7) continue;
+    for (const id of Object.keys(b.obj)) if ((p.active[id] && b.active[id]) || p.done[id]) { const l = new Set([...(p.obj[id] || []), ...b.obj[id]]); if (p.active[id]) n += l.size - (p.obj[id] || []).length; p.obj[id] = [...l]; }
+    for (const [id, c] of Object.entries(b.cnt)) if (p.active[id] && b.active[id]) for (const [i, x] of Object.entries(c)) if (x > (p.cnt[id]?.[i] || 0)) { (p.cnt[id] ||= {})[i] = x; n++; }
+    p.t = Date.now(); LS.set("prog." + m, p);
+  }
+  LS.set("wipedBack", 1); if (n) { setTimeout(saveFile, 3000); setTimeout(() => toast(`Put back ${plural(n, "checked-off part")} of your quests from yesterday's copy`, 10000), 4000); }
+}
 async function loadProgFile() {
   if (!desktop?.fs) return;
   try {
@@ -1745,7 +1759,7 @@ async function loadProgFile() {
       if (f && f.done && (!l || (f.t || 0) > (l.t || 0))) LS.set("prog." + m, f);
     }
     if (all.extra && (all.xt || 0) > LS.get("xt", 0) && !EXTRA.some((k) => /^(keys|hide)/.test(k) && Object.keys(LS.get(k, {})).length)) { applyExtra(all.extra); LS.set("xt", all.xt); st.mode = LS.get("mode", st.mode); }
-    prog = loadProg(); fileReady = true;
+    await wipedBack(); prog = loadProg(); fileReady = true;
     if (!all.extra) { LS.set("xt", Date.now()); saveFile(); }
   } catch (e) { if (/ENOENT|no such file/i.test(String(e.code || "") + e.message)) fileReady = true; else { console.warn("progress read", e); toast("Couldn't read your saved progress file, so it won't be overwritten. Restart Field Kit to try again.", 8000); } }
 }
