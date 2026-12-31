@@ -1,9 +1,9 @@
 {
- "version": "1.10.0",
+ "version": "1.11.0",
  "date": "2026-12-30",
- "notes": "Your buddy's arrow on the map moves about a second after he takes a screenshot, not up to a minute later.",
+ "notes": "Pick your route on the raid plan, and ticked objectives no longer reset after a reinstall.",
  "files": {
-  "index.html": "a10caca6de783fe86ef06ba12dc8a6de608715cd7cbc12981de0e720d40b4ee5",
+  "index.html": "faa78dec1711ea27851de8737409a799f593965ec553cc704c1c2c882a0034b6",
   "maps/Customs.svg": "7c4713ff1d97fdcc92a8440b8c77ec68672e0f23577c1c4de4d7913fd402f7f0",
   "maps/Factory.svg": "c8e576ca7974e086b78151f9bff532b5a99b2fc4a130b080e5be030236bc07bd",
   "maps/GroundZero.svg": "2a7bc873fa9270ec0bef99476145066ca76d17a05c36753fa93f781f3b970c4a",

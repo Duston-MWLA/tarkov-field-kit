@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Tarkov Field Kit</title>
-<meta name="tfk-version" content="1.10.0">
+<meta name="tfk-version" content="1.11.0">
 <meta name="claude:search" content="Escape from Tarkov companion app for a Windows PC, in midnight blue with red and white accents. Interactive maps with extracts, keys, bosses and loot, a quest tracker that reads the game's logs, a raid planner, ammo chart, live item prices, keys, hideout shopping list, flea sales log, Scav and raid timers, an item scanner that shows a card beside whatever you point at, and squad sync with a buddy. Installs as a desktop app that can sit on top of the game.">
 <script type="application/json" id="claude-artifacts-manifest">{"permissions": ["full-access", "overlay", "shortcuts", "menu-bar", "notifications"]}</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -1683,7 +1683,7 @@ const st = {
   mini: false, miniKey: LS.get("miniKey", "B"), scanKey: LS.get("scanKey", "S"), miniAuto: LS.get("miniAuto", false),
 };
 st.lay.mate ??= true; st.lay.val ??= true; // buddies' quests, on unless switched off
-const APP = { v: "1.10.0", repo: 1512775409, news: ["<b>Your buddy's arrow moves right away.</b> When he presses his screenshot key in a raid, his arrow moves on your map about a second later. Before, it could take up to a minute, or wait until you took one too. The label says how many seconds old his spot is.", "<b>Flea prices read better.</b> Your flea screen is read right even with offers in dollars, euros or GP coins on it, or when some rows are hard to read.", "<b>Injectors explained.</b> Point at an injector and the card says what it's good for, what it does and for how long, and the downside.", "<b>Lists read right.</b> In a menu like the ammo you can load, the card is for the row you're pointing at.", "<b>Flea prices you can trust more.</b> The card now shows the price you'll see on the flea, lowest and average, how old it is, and what you'd keep after the fee. Field Kit checks for new prices every couple of minutes, not every 3 hours. Open an item's flea page and Field Kit picks up the real price from your screen for the next few hours.", "<b>Best rounds on a gun's card.</b> Point at a gun and the card lists the three rounds that go through the most armor, with where to get each one. If you can't buy any of those, it adds the best one you can.", "<b>The scanner reads long names.</b> Guns, magazines, rounds and anything else with a caliber in its name now get their card, also when Windows misreads the caliber or the gun is a factory build like the Mescalero, which shows its own price.", "<b>Valuable loose loot on the map.</b> Cyan dots mark spots where bitcoins, LEDX, graphics cards, keycards and the like can spawn. The raid panel lists the closest ones after each position screenshot. Pick what counts as valuable, or switch it off, under Route and layers.", "<b>Survived or died, by itself.</b> Field Kit reads the end screen after a raid and marks how it went. If it misses one, you can still click it here or in the raid history.", "<b>Your buddy on the map.</b> In a raid together, a red arrow shows where his last position screenshot was. You both need 1.9.0 and squad sync.", "<b>Trader levels from a screenshot.</b> Settings, Game, Trader levels. Buying and trade tips then go by your real levels.", "<b>Update notice.</b> Home tells you when a newer Field Kit is out.", "<b>Less to look after.</b> The packing list clears after each PMC raid, and your hotkeys and alert choices are backed up with your progress.", "<b>Fixed:</b> a kill count that isn't finished can't tick the objective, spots ticked by a position screenshot come off if you had to survive and didn't, and the map no longer opens tiny when the photo can't download."] };
+const APP = { v: "1.11.0", repo: 1512775409, news: ["<b>Pick your route on the raid plan.</b> Tick what you're bringing, or press Add to route on a quest, then Plan route. It takes just those to the map. Press nothing and it still plans every quest there.", "<b>Ticked objectives stay ticked.</b> After a reinstall, or in a second copy of Field Kit, the first sync could wipe every objective you'd checked off if you had prestiged before.", "<b>Hideout screenshots are left alone.</b> The screenshot cleanup could take one for a raid position and throw it out. It only touches ones taken in a raid now."] };
 let D = null; // dataset
 let desktop = null;
 let prog = loadProg();
@@ -3179,13 +3179,13 @@ function renderPlan() {
   const here = tasks.map((x) => ({ ...x, objs: x.objs.filter(({ o }) => o.m.length || o.pts.length || x.t.map) })).filter((x) => x.objs.length);
   const anywhere = tasks.map((x) => ({ ...x, objs: x.objs.filter(({ o }) => !(o.m.length || o.pts.length || x.t.map)) })).filter((x) => x.objs.length);
   // what to bring
-  const bring = {}; const addB = (id, c, why) => { if (!id || !D.items[id]) return; const b = (bring[id] ||= { id, c: 0, why: new Set() }); b.c += c || 1; b.why.add(why); };
+  const bring = {}; const addB = (id, c, t) => { if (!id || !D.items[id]) return; const b = (bring[id] ||= { id, c: 0, why: new Set(), q: new Set() }); b.c += c || 1; b.why.add(t.n); b.q.add(t.id); };
   const qitems = []; const keyNeed = [];
   for (const { t, objs } of here) for (const { o } of objs) {
-    if (o.t === "mark" && o.mk) addB(o.mk, 1, t.n);
-    if (o.t === "plantItem" && o.it && o.it.length) addB(o.it[0], o.c || 1, t.n);
+    if (o.t === "mark" && o.mk) addB(o.mk, 1, t);
+    if (o.t === "plantItem" && o.it && o.it.length) addB(o.it[0], o.c || 1, t);
     if (o.t === "plantQuestItem" && o.qi) qitems.push({ n: o.qi, t: t.n });
-    for (const g of o.keys || []) keyNeed.push({ g, have: keyIdsFor(g).some((id) => keysOwned()[id]), t: t.n });
+    for (const g of o.keys || []) if (!keyNeed.some((k) => k.g === g)) keyNeed.push({ g, have: keyIdsFor(g).some((id) => keysOwned()[id]), t: t.n });
   }
   const hisBring = buddies().map((b) => {
     const done = (tid, oi) => !!b.o?.[tid]?.includes(oi), it = {}, q = new Map(), ky = new Map(); const add = (id, c, why) => { if (!D.items[id]) return; const x = (it[id] ||= { id, c: 0, why: new Set() }); x.c += c || 1; x.why.add(why); };
@@ -3195,29 +3195,38 @@ function renderPlan() {
   }).filter((x) => x.it.length || x.q.length || x.ky.length);
   const chk = LS.get("planChk", {});
   const bringRows = Object.values(bring);
+  // the route is picked right here: a quest's Add to route button, or ticking something you're bringing for it
+  const pk = [m, cfgKey(m)], spot = new Set(here.filter((x) => x.objs.some(({ o }) => o.pts.some((p) => pk.includes(p.m)))).map((x) => x.t.id));
+  const picks = () => { const p = routePlan(m), all = p.all ?? (spot.size > 1 && [...spot].every((id) => p.ids.includes(id))); return all ? [] : p.ids.filter((id) => spot.has(id)); }, picked = picks(), onR = (id) => picked.includes(id);
+  const pick = (ids) => { setRoutePlan({ ...routePlan(m), ids: [...new Set(ids)], all: false }, m); if (cfgKey(st.map) === cfgKey(m)) runRoute(); renderPlan(); };
   const nObj = here.reduce((a, x) => a + x.objs.length, 0);
   const avail = PLAN.showAvail ? D.tasks.filter((t) => taskState(t) === "av" && planObjectives(t, m).some(({ o }) => o.m.length || o.pts.length || t.map)) : [];
   const objRow = (t, { o, oi }) => `<div class="obj"><input type="checkbox" class="ocb" data-pt="${esc(t.id)}" data-oi="${oi}" aria-label="Objective done"><div>${esc(o.d)}${o.c && o.c > 1 && !/\d/.test(o.d) ? ` <span class="dim">× ${o.c}</span>` : ""}${o.fir ? ' <span class="pill fir">FIR</span>' : ""}${o.pts.length ? ' <span class="pill" style="background:#3a2a17;color:#ffb35c">on map</span>' : ""}${cntHtml(t, o, oi)}${o.it && o.it.length && o.t === "findItem" ? `<div class="dim" style="font-size:13px">${o.it.slice(0, 3).map((id) => esc(itemN(id))).join(" or ")}${o.c ? " × " + o.c : ""}</div>` : ""}</div></div>`;
-  $("#planBody").innerHTML = `<h2>Raid plan</h2><p class="dim" style="margin:0 0 12px">Everything your active quests want on one map, plus what to bring. Tick objectives as you do them; they come off the map too.</p>
+  $("#planBody").innerHTML = `<h2>Raid plan</h2><p class="dim" style="margin:0 0 12px">Everything your active quests want on one map, plus what to bring. To build a route, tick what you're bringing or press Add to route on a quest. The boxes under a quest mark that part done.</p>
   <div class="chips" style="margin-bottom:14px">${maps.map((x) => `<button class="chip" data-pm="${esc(x)}" aria-pressed="${x === m}">${esc(mapName(x))}${((n) => (n ? `<i>${n}</i>` : ""))(mapWork(x).obj)}</button>`).join("")}</div>
-  <div class="sgrp"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><div><b style="font:700 22px var(--f-b);letter-spacing:-.02em">${esc(mapName(m))}</b><div class="dim">${nObj} objective${nObj === 1 ? "" : "s"} from ${here.length} quest${here.length === 1 ? "" : "s"}${bringRows.length + qitems.length ? ` · bring ${bringRows.length + qitems.length} item${bringRows.length + qitems.length === 1 ? "" : "s"}` : ""}${keyNeed.length ? ` · ${keyNeed.length} key${keyNeed.length === 1 ? "" : "s"}` : ""}</div></div><span style="display:flex;gap:8px"><button class="btn" id="planRoute">Plan a route</button><button class="btn pri" id="planMap">Show on map</button></span></div></div>
-  ${bringRows.length || qitems.length || keyNeed.length ? `<div class="sgrp"><b>Bring</b>
-    ${bringRows.map((b) => `<label class="lrow"><input type="checkbox" data-bring="${esc(b.id)}" ${chk[m + b.id] ? "checked" : ""}> <span style="flex:1">${esc(D.items[b.id].n)}${b.c > 1 ? ` × ${b.c}` : ""}</span><span class="muted" style="font-size:12px">${esc([...b.why].join(", ").slice(0, 60))}</span></label>`).join("")}
+  <div class="sgrp"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><div><b style="font:700 22px var(--f-b);letter-spacing:-.02em">${esc(mapName(m))}</b><div class="dim">${nObj} objective${nObj === 1 ? "" : "s"} from ${here.length} quest${here.length === 1 ? "" : "s"}${bringRows.length + qitems.length ? ` · bring ${bringRows.length + qitems.length} item${bringRows.length + qitems.length === 1 ? "" : "s"}` : ""}${keyNeed.length ? ` · ${keyNeed.length} key${keyNeed.length === 1 ? "" : "s"}` : ""}</div></div><span style="display:flex;gap:8px;flex-wrap:wrap">${picked.length ? `<button class="btn" id="planClear">Clear picks</button>` : ""}<button class="btn${picked.length ? " on" : ""}" id="planRoute" title="${picked.length ? "A route through the quests you picked" : "A route through every quest here"}">${picked.length ? `Plan route: ${plural(picked.length, "quest")}` : "Plan a route"}</button><button class="btn pri" id="planMap">Show on map</button></span></div></div>
+  ${bringRows.length || qitems.length || keyNeed.length ? `<div class="sgrp"><b>Bring</b>${bringRows.some((b) => [...b.q].some((id) => spot.has(id))) ? ` <span class="muted" style="font-size:13px">Ticking one puts its quest on your route</span>` : ""}
+    ${bringRows.map((b) => `<label class="lrow"><input type="checkbox" data-bring="${esc(b.id)}" ${chk[m + b.id] ? "checked" : ""}> <span style="flex:1">${esc(D.items[b.id].n)}${b.c > 1 ? ` × ${b.c}` : ""}</span>${[...b.q].some(onR) ? `<span class="pill ok">on route</span>` : ""}<span class="muted" style="font-size:12px">${esc([...b.why].join(", ").slice(0, 60))}</span></label>`).join("")}
     ${qitems.map((q) => `<div class="lrow" style="cursor:default"><span class="sw" style="background:var(--quest)"></span><span style="flex:1">${esc(q.n)}</span><span class="muted" style="font-size:12px">given by the trader · ${esc(q.t)}</span></div>`).join("")}
     ${keyNeed.map((k) => `<div class="lrow" style="cursor:default"><span class="sw" style="background:${k.have ? "var(--pmc)" : "var(--need)"}"></span><span style="flex:1">${esc(k.g)}</span><span style="font-size:12px;color:${k.have ? "var(--pmc)" : "var(--need)"}">${k.have ? "you have it" : "need"}</span></div>`).join("")}</div>` : ""}
   ${hisBring.map((x) => { const line = (n, why, r = "") => `<div class="lrow" style="cursor:default"><span class="sw" style="background:#ff9a3d;box-shadow:0 0 0 3px #ff2f3d;margin:0 3px"></span><span style="flex:1">${esc(n)}</span><span class="muted" style="font-size:12px">${r || esc(why)}</span></div>`; return `<div class="sgrp" data-hisbring><b>${esc(x.n)} brings</b>${x.it.map((b) => line(D.items[b.id].n + (b.c > 1 ? ` × ${b.c}` : ""), [...b.why].join(", ").slice(0, 60))).join("")}${x.q.map(([n, t]) => line(n, t, `given by the trader · ${esc(t)}`)).join("")}${x.ky.map(([g, t]) => line(g, t, keyIdsFor(g).some((id) => keysOwned()[id]) ? `<span style="color:var(--pmc)">you have this key</span>` : `key · ${esc(t)}`)).join("")}</div>`; }).join("")}
-  ${here.length ? here.map(({ t, objs }) => `<div class="sgrp"><div style="display:flex;justify-content:space-between;gap:8px;align-items:baseline"><b>${esc(t.n)}</b><button class="btn" data-q="${esc(t.id)}" style="height:28px">Open</button></div><div class="muted" style="font-size:13px">${esc(traderName(t.tr))}${t.k ? " · Kappa" : ""}</div>${objs.map((x) => objRow(t, x)).join("")}</div>`).join("") : `<div class="sgrp muted">None of your active quests have objectives on ${esc(mapName(m))}. ${Object.keys(prog.active).length ? "" : "Use Sync from game on the Quests tab, or Track quests by hand."}</div>`}
+  ${here.length ? here.map(({ t, objs }) => `<div class="sgrp"${onR(t.id) ? ` style="border-color:var(--acc)"` : ""}><div style="display:flex;justify-content:space-between;gap:8px;align-items:baseline"><b style="flex:1">${esc(t.n)}</b>${spot.has(t.id) ? `<button class="btn${onR(t.id) ? " pri" : ""}" data-pr="${esc(t.id)}" aria-pressed="${onR(t.id)}" style="height:28px">${onR(t.id) ? "✓ On route" : "Add to route"}</button>` : ""}<button class="btn" data-q="${esc(t.id)}" style="height:28px">Open</button></div><div class="muted" style="font-size:13px">${esc(traderName(t.tr))}${t.k ? " · Kappa" : ""}</div>${objs.map((x) => objRow(t, x)).join("")}</div>`).join("") : `<div class="sgrp muted">None of your active quests have objectives on ${esc(mapName(m))}. ${Object.keys(prog.active).length ? "" : "Use Sync from game on the Quests tab, or Track quests by hand."}</div>`}
   ${anywhere.length ? `<div class="sgrp"><b>Can be done on any map</b>${anywhere.map(({ t, objs }) => `<div class="muted" style="font-size:13px;margin-top:8px">${esc(t.n)}</div>${objs.map((x) => objRow(t, x)).join("")}`).join("")}</div>` : ""}
   ${squadHtml(m)}
   <div class="sgrp"><label class="lrow" style="padding:0"><input type="checkbox" id="planAvail" ${PLAN.showAvail ? "checked" : ""}> Also show quests I could pick up for this map</label>${avail.map((t) => `<div class="lrow" style="cursor:default"><span class="dot av" style="flex:none"></span><span style="flex:1">${esc(t.n)} <span class="muted">· ${esc(traderName(t.tr))}</span></span><button class="btn" data-ptrack="${esc(t.id)}" style="height:28px">Track</button></div>`).join("")}</div>`;
   $$("#planBody [data-pm]").forEach((b) => b.addEventListener("click", () => { PLAN.map = b.dataset.pm; LS.set("planMap", PLAN.map); renderPlan(); }));
   $$("#planBody .ocb").forEach((cb) => cb.addEventListener("change", () => { const go = () => { setObj(cb.dataset.pt, +cb.dataset.oi, cb.checked); afterProg(); }; cb.checked ? withUndo("Objective marked done", [cb.dataset.pt], go) : go(); }));
-  $$("#planBody [data-bring]").forEach((cb) => cb.addEventListener("change", () => { const c = LS.get("planChk", {}); if (cb.checked) c[m + cb.dataset.bring] = 1; else delete c[m + cb.dataset.bring]; LS.set("planChk", c); }));
+  $$("#planBody [data-bring]").forEach((cb) => cb.addEventListener("change", () => { const c = LS.get("planChk", {}); if (cb.checked) c[m + cb.dataset.bring] = 1; else delete c[m + cb.dataset.bring]; LS.set("planChk", c);
+    const b = bring[cb.dataset.bring], mine = [...b.q].filter((id) => spot.has(id)); if (!mine.length) return;
+    const still = new Set(bringRows.filter((x) => c[m + x.id]).flatMap((x) => [...x.q])); // two ticked items can be for one quest
+    pick(cb.checked ? [...picks(), ...mine] : picks().filter((id) => !mine.includes(id) || still.has(id))); $(`#planBody [data-bring="${cb.dataset.bring}"]`)?.focus({ preventScroll: true }); }));
+  $$("#planBody [data-pr]").forEach((b) => b.addEventListener("click", () => { const id = b.dataset.pr; pick(onR(id) ? picks().filter((x) => x !== id) : [...picks(), id]); $(`#planBody [data-pr="${id}"]`)?.focus({ preventScroll: true }); }));
+  $("#planClear")?.addEventListener("click", () => { const c = LS.get("planChk", {}); for (const b of bringRows) delete c[m + b.id]; LS.set("planChk", c); pick([]); });
   $$("#planBody [data-q]").forEach((b) => b.addEventListener("click", () => openQuest(b.dataset.q)));
   $$("#planBody [data-ptrack]").forEach((b) => b.addEventListener("click", () => { prog.active[b.dataset.ptrack] = 1; saveProg(); afterProg(); }));
   bindSquad();
   $("#planAvail").addEventListener("change", (e) => { PLAN.showAvail = e.target.checked; renderPlan(); });
-  $("#planRoute").addEventListener("click", () => routeTasks(m, here.map((x) => (x.t || x).id)));
+  $("#planRoute").addEventListener("click", () => (picked.length ? routeTasks(m, picked) : routeTasks(m, here.map((x) => x.t.id), true)));
   $("#planMap").addEventListener("click", () => { st.focusQuest = null; if (st.map !== m) { st.map = m; LS.set("map", m); st.floor = null; renderMapPick(); } st.questOnly = true; LS.set("questOnly", true); showTab("map"); buildMap(); });
 }
 // ============================== AMMO ==============================
@@ -4736,7 +4745,7 @@ function looseHtml(id) { const l = looseMaps(id); return l.length ? `<h3>Loose o
 // ============================== ROUTE PLANNER (from where your screenshot puts you, through the tasks you picked) ==============================
 const ROUTE = { grids: {}, start: null, picking: false, run: 0, state: "", r: null };
 const routePlan = (nn = st.map) => ({ ids: [], mids: [], skip: [], ext: "", ...(LS.get("route", {})[cfgKey(nn)] || {}) });
-function setRoutePlan(p, nn = st.map) { const all = LS.get("route", {}); if (p) all[cfgKey(nn)] = p; else delete all[cfgKey(nn)]; LS.set("route", all); }
+function setRoutePlan(p, nn = st.map) { dirtyTabs.add("plan"); const all = LS.get("route", {}); if (p) all[cfgKey(nn)] = p; else delete all[cfgKey(nn)]; LS.set("route", all); }
 // Walking data, one picture per map (maps/nav-*.png), made from the map drawings and tarkov.dev's cut-open floor pictures. Each dot is a square about half a
 // metre wide: red says what you stand on, green which neighbours a wall cuts off, blue which ones a fence does. window.TFK_NAV holds floors, scale and stairs.
 const NAV = window.TFK_NAV;
@@ -4927,10 +4936,10 @@ function renderRoute() {
     ${open || on.length ? `<div class="rtm">${msg}</div>` : ""}${open && on.length && ROUTE.state !== "busy" && (!ready || hand) ? `<button class="btn rtbtn" id="rtPick">${ROUTE.picking ? "Now click the map" : hand ? "Move the start" : "Or click a starting point"}</button>` : ""}</div>`;
   const list = $(".rtl", box); if (list) list.scrollTop = scroll;
   $("#rtFold").addEventListener("click", () => { LS.set("routeOpen", !open); renderRoute(); });
-  $$("[data-rt]", box).forEach((i) => i.addEventListener("change", () => { const p = routePlan(); setRoutePlan({ ...p, ids: i.checked ? [...p.ids.filter((x) => x !== i.dataset.rt), i.dataset.rt] : p.ids.filter((x) => x !== i.dataset.rt) }); runRoute(); }));
+  $$("[data-rt]", box).forEach((i) => i.addEventListener("change", () => { const p = routePlan(); setRoutePlan({ ...p, all: false, ids: i.checked ? [...p.ids.filter((x) => x !== i.dataset.rt), i.dataset.rt] : p.ids.filter((x) => x !== i.dataset.rt) }); runRoute(); }));
   $$("[data-rm]", box).forEach((i) => i.addEventListener("change", () => { const p = routePlan(), id = i.dataset.rm; setRoutePlan({ ...p, skip: p.skip.filter((k) => !k.startsWith(id + "|")), mids: i.checked ? [...p.mids.filter((x) => x !== id), id] : p.mids.filter((x) => x !== id) }); runRoute(); }));
   $("#rtExt")?.addEventListener("change", (e) => { setRoutePlan({ ...routePlan(), ext: e.target.value }); runRoute(); });
-  $("#rtAll")?.addEventListener("click", () => { setRoutePlan({ ...plan, ids: here.map((x) => x.t.id), mids: his.map((x) => x.t.id), skip: [] }); runRoute(); });
+  $("#rtAll")?.addEventListener("click", () => { setRoutePlan({ ...plan, all: true, ids: here.map((x) => x.t.id), mids: his.map((x) => x.t.id), skip: [] }); runRoute(); });
   $("#rtX")?.addEventListener("click", clearRoute);
   $("#rtPick")?.addEventListener("click", () => { ROUTE.picking = !ROUTE.picking; $("#map").style.cursor = ROUTE.picking ? "crosshair" : ""; renderRoute(); });
   $$("[data-rgo]", box).forEach((b) => b.addEventListener("click", () => { const g = r.stops[+b.dataset.rgo]; goFloor([g.p]); M.map.flyTo(pos(g.p), Math.max(M.map.getZoom(), 3.5), { duration: 0.6 }); }));
@@ -4955,10 +4964,10 @@ function routeShot() {
   if (!planSize(routePlan()) || !LIVE.me || cfgKey(LIVE.me.nn) !== cfgKey(st.map)) return;
   const raid = RAID.start || "none", first = ROUTE.raid !== raid || ROUTE.state !== "ready" || !!ROUTE.start; ROUTE.raid = raid; ROUTE.start = null; ROUTE.picking = false; $("#map").style.cursor = ""; if (!first) routeReach(LIVE.me); return runRoute(first);
 }
-function routeToggle(id) { const p = routePlan(), on = p.ids.includes(id); setRoutePlan({ ...p, ids: on ? p.ids.filter((x) => x !== id) : [...p.ids, id] }); return runRoute(true); }
+function routeToggle(id) { const p = routePlan(), on = p.ids.includes(id); setRoutePlan({ ...p, all: false, ids: on ? p.ids.filter((x) => x !== id) : [...p.ids, id] }); return runRoute(true); }
 function routeToggleHis(id) { const p = routePlan(), on = p.mids.includes(id); setRoutePlan({ ...p, skip: p.skip.filter((k) => !k.startsWith(id + "|")), mids: on ? p.mids.filter((x) => x !== id) : [...p.mids, id] }); return runRoute(true); }
 const inRoute = (id, nn = st.map) => routePlan(nn).ids.includes(id);
-async function routeTasks(nn, ids) { setRoutePlan({ ...routePlan(nn), ids }, nn); LS.set("routeOpen", true); await goSpot(nn); await runRoute(true); }
+async function routeTasks(nn, ids, all = false) { setRoutePlan({ ...routePlan(nn), ids, all }, nn); LS.set("routeOpen", true); await goSpot(nn); await runRoute(true); }
 // next stop for the strip at the bottom of the map, which also shows in the pinned window
 function routeNext() { const r = ROUTE.r; if (ROUTE.state !== "ready" || !r || r.nn !== cfgKey(st.map)) return ""; if (!r.stops.length) return r.exit ? `Way out: <b>${esc(r.exit.n)}</b>, ${metres(r.exit.leg.m)}` : ""; const s = r.stops[0]; return `Next: <b>${esc(stopName(s.goals[0]))}</b>, ${metres(s.leg.m)}${r.stops.length > 1 ? ` · ${r.stops.length - 1} more` : ""}`; }
 
@@ -5274,13 +5283,16 @@ async function syncLogs({ full = false, quiet = false, salesOnly = false } = {})
     const newestPid = {}; for (const ev of events) if (ev.pid) newestPid[ev.src] = ev.pid;
     let otherProfile = 0, prePrestige = 0;
     const knownP = LS.get("logPrest", {}), freshFor = {};
-    for (const [m, ts] of Object.entries(prestigeAt)) if (!knownP[m] || ts > knownP[m]) freshFor[m] = true;
+    // progress that came from a backup or another install, and was saved after that prestige, already took it into account
+    const kept = (m, ts) => { const p = m === st.mode ? prog : LS.get("prog." + m, null); return !LOGS.last[m] && !!p && (p.t || 0) > tsMs(ts) && Object.keys(p.done || {}).length > 0; };
+    for (const [m, ts] of Object.entries(prestigeAt)) if (knownP[m] ? ts > knownP[m] : !kept(m, ts)) freshFor[m] = true;
     const found = { regular: 0, pve: 0, season: 0, other: 0 }, newQ = new Set(LS.get("newQuests", [])); let before = 0, unknown = 0;
     let mi = -1; const counts = { regular: { s: 0, f: 0 }, pve: { s: 0, f: 0 } }; const progs = {}; const lastTs = { ...LOGS.last };
     const sold = {}, insd = {}; if (salesOnly) for (const m of Object.keys(freshFor)) delete freshFor[m];
+    if (Object.keys(freshFor).length) await desktop.fs.writeFile(DIR + "/progress.before-reset.json", JSON.stringify(backupObj()), "utf8").catch(() => {});
     for (const m of Object.keys(freshFor)) { progs[m] = newProg(); delete lastTs[m]; }
-    const sPid = newestPid.season, sOld = LS.get("seasonPid", null), newSeason = !salesOnly && LOGS.pvpFrom === "season" && !!sPid && (sOld ? sOld !== sPid : events.some((e) => e.src === "season" && e.pid && e.pid !== sPid));
-    if (newSeason) { progs.regular = newProg(); delete lastTs.regular; freshFor.regular = true; }
+    const sPid = newestPid.season, sOld = LS.get("seasonPid", null), newSeason = !salesOnly && LOGS.pvpFrom === "season" && !!sPid && (sOld ? sOld !== sPid : ((o) => !!o.length && !kept("regular", o[o.length - 1].ts))(events.filter((e) => e.src === "season" && e.pid && e.pid !== sPid)));
+    if (newSeason) { await desktop.fs.writeFile(DIR + "/progress.before-reset.json", JSON.stringify(backupObj()), "utf8").catch(() => {}); progs.regular = newProg(); delete lastTs.regular; freshFor.regular = true; }
     for (const ev of events) {
       while (mi + 1 < modes.length && modes[mi + 1].ts <= ev.ts) mi++;
       const src = ev.src;
@@ -5592,14 +5604,14 @@ async function liveTick() {
     for (const f of fresh) LIVE.seen.add(f);
     const pos2 = fresh.map((f) => ({ f, q: shotToPos(f) })).filter((x) => x.q).pop();
     if (!pos2) return;
-    if (RAID.start && !inRaid()) { await raidWatch(); if (!inRaid()) return; } // stash/hideout screenshot, not a raid position (looks at the log again first, so a shot right at the start counts)
+    if ((RAID.start || LOGS.found) && !inRaid()) { await raidWatch(); if (!inRaid()) return; } // stash/hideout screenshot, not a raid position (looks at the log again first, so a shot right at the start counts)
     // use the raid map already detected in the background; only search the log if we have none
     const rm = lastRaid && Date.now() - (LIVE.raidCheck || 0) < 20000 ? lastRaid : await currentRaidMap();
     const nn = (rm && rm.nn) || lastRaid?.nn || st.map; if (!cfgFor(nn)) return;
     LIVE.me = { nn, p: pos2.q.p, yaw: pos2.q.yaw, t: Date.now() };
     LS.set("me", LIVE.me);
     autoVisit(LIVE.me);
-    if (LIVE.trash && desktop.shell) desktop.shell.trashItem(winJoin(LIVE.dir, pos2.f)).catch(() => {});
+    if (LIVE.trash && inRaid() && desktop.shell) desktop.shell.trashItem(winJoin(LIVE.dir, pos2.f)).catch(() => {});
     await showMe(true); routeShot(); drawMates(); if (SYNC.cfg && LS.get("sharePos", true)) { clearTimeout(SYNC.t); SYNC.t = setTimeout(syncNow, 50); }
   } catch (e) { console.warn("live", e); }
 }
