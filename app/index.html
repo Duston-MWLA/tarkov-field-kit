@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Tarkov Field Kit</title>
-<meta name="tfk-version" content="1.12.0">
+<meta name="tfk-version" content="1.12.1">
 <meta name="claude:search" content="Escape from Tarkov companion app for a Windows PC, in midnight blue with red and white accents. Interactive maps with extracts, keys, bosses and loot, a quest tracker that reads the game's logs, a raid planner, ammo chart, live item prices, keys, hideout shopping list, flea sales log, Scav and raid timers, an item scanner that shows a card beside whatever you point at, and squad sync with a buddy. Installs as a desktop app that can sit on top of the game.">
 <script type="application/json" id="claude-artifacts-manifest">{"permissions": ["full-access", "overlay", "shortcuts", "menu-bar", "notifications"]}</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -1684,7 +1684,7 @@ const st = {
   mini: false, miniKey: LS.get("miniKey", "B"), scanKey: LS.get("scanKey", "S"), miniAuto: LS.get("miniAuto", false),
 };
 st.lay.mate ??= true; st.lay.val ??= true; // buddies' quests, on unless switched off
-const APP = { v: "1.12.0", repo: 1512775409, news: ["<b>Route to anywhere.</b> Click any spot, extract or transit on the map. Route here draws a direct route with nothing in between, Add a stop puts it in with your quests, and End route here makes it the last stop. Your quest picks wait while you go straight somewhere.", "<b>Pick your route on the raid plan.</b> Tick what you're bringing, or press Add to route on a quest, then Plan route. It takes just those to the map. Press nothing and it still plans every quest there.", "<b>Ticked objectives stay ticked.</b> After a reinstall, or in a second copy of Field Kit, the first sync could wipe every objective you'd checked off if you had prestiged before. If that happened to you and yesterday's copy of your progress still has them, they're put back by themselves.", "<b>Hideout screenshots are left alone.</b> The screenshot cleanup could take one for a raid position and throw it out. It only touches ones taken in a raid now."] };
+const APP = { v: "1.12.1", repo: 1512775409, news: ["<b>No more red box over the maps.</b> The map data gained a fire zone the size of each map, far underground, and it was drawn like a minefield. Routes counted it too, so they can steer around the real minefields again.", "<b>Route to anywhere.</b> Click any spot, extract or transit on the map. Route here draws a direct route with nothing in between, Add a stop puts it in with your quests, and End route here makes it the last stop. Your quest picks wait while you go straight somewhere.", "<b>Pick your route on the raid plan.</b> Tick what you're bringing, or press Add to route on a quest, then Plan route. It takes just those to the map. Press nothing and it still plans every quest there.", "<b>Ticked objectives stay ticked.</b> After a reinstall, or in a second copy of Field Kit, the first sync could wipe every objective you'd checked off if you had prestiged before. If that happened to you and yesterday's copy of your progress still has them, they're put back by themselves.", "<b>Hideout screenshots are left alone.</b> The screenshot cleanup could take one for a raid position and throw it out. It only touches ones taken in a raid now."] };
 let D = null; // dataset
 let desktop = null;
 let prog = loadProg();
@@ -1922,7 +1922,7 @@ function gridMaps() {
   }
 }
 function setData(data) {
-  D = data; tidyBosses(); gridMaps();
+  D = data; tidyHazards(); tidyBosses(); gridMaps();
   const taskById = {}, unlocks = {}, failBy = {};
   for (const t of D.tasks) taskById[t.id] = t;
   for (const t of D.tasks) for (const r of t.req) (unlocks[r.id] ||= []).push(t.id);
@@ -5685,6 +5685,15 @@ async function liveTick() {
     if (LIVE.trash && inRaid() && desktop.shell) desktop.shell.trashItem(winJoin(LIVE.dir, pos2.f)).catch(() => {});
     await showMe(true); routeShot(); drawMates(); if (SYNC.cfg && LS.get("sharePos", true)) { clearTimeout(SYNC.t); SYNC.t = setTimeout(syncNow, 50); }
   } catch (e) { console.warn("live", e); }
+}
+// The data's fire zones are campfires, plus one the size of the map far underground that catches whoever falls through the floor. Neither is a place to
+// stay away from, and that big one covered the map in red and made every route think it crossed a minefield. No real zone holds most of a map's spawns
+function tidyHazards(maps = D.maps) {
+  for (const md of Object.values(maps || {})) {
+    const sp = (md.sp || []).map((e) => e.p).filter(Boolean);
+    md.hz = (md.hz || []).filter((h) => h.t !== "flame" && !(h.o && sp.length > 3 && sp.filter((p) => pointInPoly(p[0], p[1], h.o)).length > sp.length / 2));
+  }
+  return maps;
 }
 function pointInPoly(x, z, poly) { let inside = false; for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) { const [xi, zi] = poly[i], [xj, zj] = poly[j]; if ((zi > z) !== (zj > z) && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) inside = !inside; } return inside; }
 function autoVisit(me) {

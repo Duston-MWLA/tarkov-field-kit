@@ -1,9 +1,9 @@
 {
- "version": "1.12.0",
+ "version": "1.12.1",
  "date": "2027-01-02",
- "notes": "Click any spot, extract or transit on the map to route there, add it as a stop, or end your route at it.",
+ "notes": "Takes the red box off the maps, and routes no longer think it's a minefield.",
  "files": {
-  "index.html": "e5e25ba4ee989fb3771f4a9b55601f4fbb1707ce65a961abda28b970e4e4599f",
+  "index.html": "32d1bb3da8498db7a533f6bcb05ba9d11545a6026b16077c2039410718c5bfa8",
   "maps/Customs.svg": "7c4713ff1d97fdcc92a8440b8c77ec68672e0f23577c1c4de4d7913fd402f7f0",
   "maps/Factory.svg": "c8e576ca7974e086b78151f9bff532b5a99b2fc4a130b080e5be030236bc07bd",
   "maps/GroundZero.svg": "2a7bc873fa9270ec0bef99476145066ca76d17a05c36753fa93f781f3b970c4a",
