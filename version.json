@@ -1,9 +1,9 @@
 {
- "version": "1.11.1",
- "date": "2026-12-30",
- "notes": "Puts back checked-off quest parts an older version wiped, if yesterday's copy still has them.",
+ "version": "1.12.0",
+ "date": "2027-01-02",
+ "notes": "Click any spot, extract or transit on the map to route there, add it as a stop, or end your route at it.",
  "files": {
-  "index.html": "bfecdae549b4dbb7cbf7e3edd228a2834a412914221290b0cf95066048901eef",
+  "index.html": "e5e25ba4ee989fb3771f4a9b55601f4fbb1707ce65a961abda28b970e4e4599f",
   "maps/Customs.svg": "7c4713ff1d97fdcc92a8440b8c77ec68672e0f23577c1c4de4d7913fd402f7f0",
   "maps/Factory.svg": "c8e576ca7974e086b78151f9bff532b5a99b2fc4a130b080e5be030236bc07bd",
   "maps/GroundZero.svg": "2a7bc873fa9270ec0bef99476145066ca76d17a05c36753fa93f781f3b970c4a",

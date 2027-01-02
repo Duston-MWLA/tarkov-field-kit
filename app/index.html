@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Tarkov Field Kit</title>
-<meta name="tfk-version" content="1.11.1">
+<meta name="tfk-version" content="1.12.0">
 <meta name="claude:search" content="Escape from Tarkov companion app for a Windows PC, in midnight blue with red and white accents. Interactive maps with extracts, keys, bosses and loot, a quest tracker that reads the game's logs, a raid planner, ammo chart, live item prices, keys, hideout shopping list, flea sales log, Scav and raid timers, an item scanner that shows a card beside whatever you point at, and squad sync with a buddy. Installs as a desktop app that can sit on top of the game.">
 <script type="application/json" id="claude-artifacts-manifest">{"permissions": ["full-access", "overlay", "shortcuts", "menu-bar", "notifications"]}</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -856,6 +856,7 @@ button.hr:hover>span:first-child{text-decoration:underline}
 .rt .fh{display:flex;align-items:center;gap:6px;margin-bottom:4px}.rth{flex:1;background:none;border:0;padding:2px 0;color:inherit;text-align:left;font:700 15px/1.2 var(--f-h);cursor:pointer}.rth::after{content:"";display:inline-block;width:6px;height:6px;margin-left:8px;border:solid var(--mute);border-width:0 2px 2px 0;transform:rotate(-45deg);vertical-align:2px}.rth[aria-expanded=true]::after{transform:rotate(45deg)}.rt .fh .btn{height:24px;padding:0 9px;font-size:12.5px}
 .rtl{max-height:min(250px,30vh);overflow:auto}.rtl .lrow{padding:0 2px;gap:4px}.rtl label{flex:1;min-width:0;display:flex;align-items:center;gap:8px;padding:5px 0;cursor:pointer}.rtl .rtn{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .rtx{display:flex;align-items:center;gap:8px;margin-top:6px;font-size:13px;color:var(--dim);white-space:nowrap}.rtx .inp{flex:1;min-width:0;height:30px;font-size:13px}
+.rtbs{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;width:226px;max-width:60vw}.rtbs .btn{height:28px;padding:0 10px;font-size:13px}.rtgo small{display:block}
 .rtm{margin-top:6px;font-size:13px;color:var(--dim)}
 .rts{display:flex;align-items:center;gap:8px;padding:4px 0}.rtgo{flex:1;min-width:0;background:none;border:0;padding:0;color:inherit;text-align:left;font:inherit;font-size:13.5px}button.rtgo{cursor:pointer}
 .rtgo b{display:block;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.rtgo small{display:block;font-size:12.5px;color:var(--dim)}.rtgo .pill{margin-top:2px}
@@ -1683,7 +1684,7 @@ const st = {
   mini: false, miniKey: LS.get("miniKey", "B"), scanKey: LS.get("scanKey", "S"), miniAuto: LS.get("miniAuto", false),
 };
 st.lay.mate ??= true; st.lay.val ??= true; // buddies' quests, on unless switched off
-const APP = { v: "1.11.1", repo: 1512775409, news: ["<b>Pick your route on the raid plan.</b> Tick what you're bringing, or press Add to route on a quest, then Plan route. It takes just those to the map. Press nothing and it still plans every quest there.", "<b>Ticked objectives stay ticked.</b> After a reinstall, or in a second copy of Field Kit, the first sync could wipe every objective you'd checked off if you had prestiged before. If that happened to you and yesterday's copy of your progress still has them, they're put back by themselves.", "<b>Hideout screenshots are left alone.</b> The screenshot cleanup could take one for a raid position and throw it out. It only touches ones taken in a raid now."] };
+const APP = { v: "1.12.0", repo: 1512775409, news: ["<b>Route to anywhere.</b> Click any spot, extract or transit on the map. Route here draws a direct route with nothing in between, Add a stop puts it in with your quests, and End route here makes it the last stop. Your quest picks wait while you go straight somewhere.", "<b>Pick your route on the raid plan.</b> Tick what you're bringing, or press Add to route on a quest, then Plan route. It takes just those to the map. Press nothing and it still plans every quest there.", "<b>Ticked objectives stay ticked.</b> After a reinstall, or in a second copy of Field Kit, the first sync could wipe every objective you'd checked off if you had prestiged before. If that happened to you and yesterday's copy of your progress still has them, they're put back by themselves.", "<b>Hideout screenshots are left alone.</b> The screenshot cleanup could take one for a raid position and throw it out. It only touches ones taken in a raid now."] };
 let D = null; // dataset
 let desktop = null;
 let prog = loadProg();
@@ -2212,7 +2213,9 @@ async function buildMap() {
     const lls = M.search.filter((x) => x.k === "quest").map((x) => x.ll);
     if (lls.length) map.fitBounds(L.latLngBounds(lls).pad(lls.length > 1 ? 0.4 : 0), { maxZoom: 3.5, animate: false });
   }
+  map.on("popupclose", () => { ROUTE.shut = Date.now(); }); map.on("dblclick movestart", () => clearTimeout(ROUTE.tap));
   map.on("popupopen", (e) => {
+    routePop(e.popup);
     const el = e.popup.getElement();
     el && el.querySelectorAll("[data-q]").forEach((b) => b.addEventListener("click", () => openQuest(b.dataset.q)));
     el && el.querySelectorAll("[data-rq]").forEach((b) => { b.textContent = inRoute(b.dataset.rq) ? "Off route" : "Route"; b.addEventListener("click", () => { M.map && M.map.closePopup(); routeToggle(b.dataset.rq); }); });
@@ -2380,7 +2383,7 @@ function relFloorsOf(p, c, inBox) {
   for (let i = Math.min(idx, ups.length - 1); i >= 0; i--) if (inL(ups[i])) return [ups[i].svg];
   return [];
 }
-function floorsOf(p, c) {
+function floorsOf(p, c) { if (p?.f != null) return p.f ? [p.f] : []; // a spot you clicked is on the floor you were looking at
   if (!p || p.length < 3 || !c.layers) return [];
   const out = [];
   const inBox = (b) => p[0] >= Math.min(b[0][0], b[1][0]) && p[0] <= Math.max(b[0][0], b[1][0]) && p[1] >= Math.min(b[0][1], b[1][1]) && p[1] <= Math.max(b[0][1], b[1][1]);
@@ -4758,7 +4761,8 @@ function looseHtml(id) { const l = looseMaps(id); return l.length ? `<h3>Loose o
 
 // ============================== ROUTE PLANNER (from where your screenshot puts you, through the tasks you picked) ==============================
 const ROUTE = { grids: {}, start: null, picking: false, run: 0, state: "", r: null };
-const routePlan = (nn = st.map) => ({ ids: [], mids: [], skip: [], ext: "", ...(LS.get("route", {})[cfgKey(nn)] || {}) });
+// pins: spots you put on it yourself. end: where it finishes (an extract, a transit or a spot). go: straight there, with the rest of the route on hold
+const routePlan = (nn = st.map) => ({ ids: [], mids: [], skip: [], pins: [], ext: "", end: null, go: null, ...(LS.get("route", {})[cfgKey(nn)] || {}) });
 function setRoutePlan(p, nn = st.map) { dirtyTabs.add("plan"); const all = LS.get("route", {}); if (p) all[cfgKey(nn)] = p; else delete all[cfgKey(nn)]; LS.set("route", all); }
 // Walking data, one picture per map (maps/nav-*.png), made from the map drawings and tarkov.dev's cut-open floor pictures. Each dot is a square about half a
 // metre wide: red says what you stand on, green which neighbours a wall cuts off, blue which ones a fence does. window.TFK_NAV holds floors, scale and stairs.
@@ -4851,12 +4855,21 @@ function mateSpots(nn) {
   for (const [k, who] of mateObjs()) { const [id, i] = k.split("|"), t = IDX.taskById[id], oi = +i, mine = isActive(id) && !objDone(id, oi); for (const q of t.obj[oi].pts) if (keys.has(q.m) && (!M.ok || M.ok(q.p))) out.push({ t, o: t.obj[oi], oi, q, who, mine }); }
   return out;
 }
-const planSize = (p) => p.ids.length + p.mids.length, stopName = (g) => g.t.n + (g.who && !g.mine ? ` (${g.who.join(", ")})` : "");
+const planSize = (p) => p.ids.length + p.mids.length + p.pins.length + (p.go || p.end ? 1 : 0), onlyEnd = (p) => !!p.end && !p.ids.length && !p.mids.length && !p.pins.length, stopName = (g) => g.t.n + (g.who && !g.mine ? ` (${g.who.join(", ")})` : "");
+const pinAt = (x) => Object.assign(x.p.slice(), x.f == null ? {} : { f: x.f });
+function routeEnd(plan, nn, key = "end") {
+  const e = plan[key] || (key === "end" && plan.ext ? { k: "ex", n: plan.ext } : null), md = D.maps[nn]; if (!e || !md) return null;
+  if (e.k === "spot") return { k: "spot", n: e.n, p: pinAt(e), note: "" };
+  const l = (e.k === "tr" ? md.tr : md.ex).filter((x) => x.p && x.n === e.n), x = e.p ? l.sort((a, b) => flat(a.p, e.p) - flat(b.p, e.p))[0] : l[0]; if (!x) return null;
+  const who = e.k === "ex" && inRaid() ? (RAID.side === "scav" ? x.f === "pmc" && "PMCs only" : x.f === "scav" && "Scavs only") : "";
+  return { k: e.k, n: x.n, p: x.p, note: [who, e.k === "tr" ? trNeed(x) : x.sw ? "Needs a switch or condition" : "", e.k === "ex" && exCost(x) ? "Costs or needs: " + exCost(x) : ""].filter(Boolean).join(". ") };
+}
 function routeGoals(nn, ids, mids = []) {
   const by = new Map(), been = routeBeen(nn); for (const x of questPtsFor(nn)) if (ids.includes(x.t.id)) { const k = x.t.id + "|" + x.oi; if (!by.has(k)) by.set(k, { k, t: x.t, o: x.o, oi: x.oi, pts: [], area: [] }); by.get(k).pts.push(x.q.p); by.get(k).area.push(x.q.o || null); }
   const skip = routePlan(nn).skip; for (const x of mateSpots(nn)) { const k = x.t.id + "|" + x.oi, has = by.get(k); if (skip.includes(k) && !(has && !has.who)) continue; if (has && !has.who) { has.duo = x.who; continue; } if (!mids.includes(x.t.id) || (has && !has.who)) continue; if (!has) by.set(k, { k, t: x.t, o: x.o, oi: x.oi, pts: [], area: [], who: x.who, mine: x.mine }); by.get(k).pts.push(x.q.p); by.get(k).area.push(x.q.o || null); }
   const all = [...by.values()], must = all.filter((g) => !g.o.opt), out = (must.length ? must : all).filter((g) => !been.hit[g.k]);
   for (const g of out) { const no = been.no[g.k] || [], left = g.pts.map((_, i) => i).filter((i) => !no.includes(spotKey(g.pts[i]))); if (left.length && left.length < g.pts.length) { g.pts = left.map((i) => g.pts[i]); g.area = left.map((i) => g.area[i]); } }
+  for (const x of routePlan(nn).pins) { const k = "pin|" + x.id; if (!been.hit[k]) out.push({ k, pin: x.id, t: { id: k, n: x.n }, o: {}, oi: 0, pts: [pinAt(x)], area: [null] }); }
   return out;
 }
 // Stops you've reached this raid drop off the route without touching the quest itself, and all come back next raid.
@@ -4867,9 +4880,12 @@ const REACH = 15, REACHUP = 4;
 function routeReach(me) {
   if (!inRaid()) return; const been = routeBeen(), names = [];
   for (const g of routeGoals(st.map, routePlan().ids, routePlan().mids)) {
-    const at = g.pts.filter((p, i) => ((g.area[i] && pointInPoly(me.p[0], me.p[1], g.area[i])) || flat(p, me.p) <= REACH) && Math.abs((p[2] ?? me.p[2]) - me.p[2]) <= REACHUP && !(been.no[g.k] || []).includes(spotKey(p)));
+    const at = g.pts.filter((p, i) => ((g.area[i] && pointInPoly(me.p[0], me.p[1], g.area[i])) || flat(p, me.p) <= REACH) && Math.abs((p[2] ?? me.p[2]) - me.p[2]) <= REACHUP && (!p.f || floorFor(me.p) === p.f) && !(been.no[g.k] || []).includes(spotKey(p)));
     if (at.length) { been.hit[g.k] = { n: stopName(g), at: at.map(spotKey), many: g.pts.length > at.length, t: Date.now() }; names.push(stopName(g)); }
   }
+  // a spot of your own you were heading straight for, or only to, is finished with once you're there
+  const plan = routePlan(), key = plan.go ? "go" : onlyEnd(plan) ? "end" : "", e = key && plan[key].k === "spot" && routeEnd(plan, st.map, key);
+  if (e && flat(e.p, me.p) <= REACH && (!e.p.f || floorFor(me.p) === e.p.f)) { setRoutePlan({ ...plan, [key]: null }); if (!names.length) toast("You're there." + (planSize(routePlan()) ? " Back to the rest of your route." : ""), 5000); }
   if (!names.length) return; LS.set("routeBeen", been);
   const n = [...new Set(names)]; toast(`Reached: ${n[0]}${n.length > 1 ? ` (+${n.length - 1} more)` : ""}. Off the route.`, 5000);
 }
@@ -4886,7 +4902,7 @@ async function planRoute(nn, start, goals, exit) {
   let picks = goals.map((g) => g.pts.reduce((a, p) => (flat(p, start) < flat(a, start) ? p : a)));
   for (let r = 0; r < 2; r++) picks = goals.map((g, i) => { const near = [start, ...picks.filter((_, j) => j !== i)]; const d = (p) => Math.min(...near.map((q) => flat(p, q))) + 0.3 * flat(p, start); return g.pts.reduce((a, p) => (d(p) < d(a) ? p : a)); });
   let stops = []; goals.forEach((g, i) => { const s = stops.find((s) => flat(s.p, picks[i]) < 12 && Math.abs((s.p[2] || 0) - (picks[i][2] || 0)) < 3); if (s) s.goals.push(g); else stops.push({ p: picks[i], goals: [g] }); });
-  const more = Math.max(0, stops.length - 12); if (more) stops = stops.sort((a, b) => flat(a.p, start) - flat(b.p, start)).slice(0, 12);
+  const more = Math.max(0, stops.length - 12); if (more) stops = stops.sort((a, b) => b.goals.some((x) => x.pin) - a.goals.some((x) => x.pin) || flat(a.p, start) - flat(b.p, start)).slice(0, 12);
   const g = await routeGrid(nn), n = stops.length, spots = [start, ...stops.map((s) => s.p), ...(exit ? [exit.p] : [])]; let F = null;
   if (g && n > 1) { // how far it is from each stop to every other one
     const c = g.N * n < 3e6 ? null : coarse(g), nodes = spots.map((p) => (c ? c.at(p) : nodeAt(g, p, floorFor(p)))); F = [];
@@ -4896,17 +4912,20 @@ async function planRoute(nn, start, goals, exit) {
   const seq = order.map((i) => stops[i]); let from = start; const legs = [];
   for (const s of seq) { legs.push((s.leg = routeLeg(g, from, s.p))); from = s.p; await breathe(); }
   const out = exit ? routeLeg(g, from, exit.p) : null;
-  return { nn: cfgKey(nn), start, stops: seq, exit: exit && { n: exit.n, p: exit.p, leg: out }, more, m: legs.reduce((t, l) => t + l.m, 0) + (out?.m || 0), drawn: !!g };
+  return { nn: cfgKey(nn), start, stops: seq, exit: exit && { ...exit, leg: out }, more, m: legs.reduce((t, l) => t + l.m, 0) + (out?.m || 0), drawn: !!g };
 }
 // only a screenshot from this raid counts, so last raid's position never starts a route
+function liveStart() {
+  const me = LIVE.me; return me && cfgKey(me.nn) === cfgKey(st.map) && !(RAID.end && me.t < tsMs(RAID.end)) && me.t > (ROUTE.over || 0) && (inRaid() ? me.t > tsMs(RAID.start) - 60e3 : Date.now() - me.t < 45 * 60e3) ? me.p : null;
+}
 function routeStart() {
-  const me = LIVE.me; if (me && cfgKey(me.nn) === cfgKey(st.map) && !(RAID.end && me.t < tsMs(RAID.end)) && me.t > (ROUTE.over || 0) && (inRaid() ? me.t > tsMs(RAID.start) - 60e3 : Date.now() - me.t < 45 * 60e3)) return me.p;
+  const me = liveStart(); if (me) return me;
   return ROUTE.start && ROUTE.start.nn === cfgKey(st.map) ? ROUTE.start.p : null;
 }
 async function runRoute(fit) {
   const nn = st.map, plan = routePlan(nn), run = ++ROUTE.run; if (!D) return;
-  const goals = planSize(plan) ? routeGoals(nn, plan.ids, plan.mids) : [], start = routeStart();
-  const exit = plan.ext && D.maps[nn].ex.find((e) => e.p && e.n === plan.ext), home = !goals.length && !!exit && inRaid() && (plan.ids.some(isActive) || plan.mids.some((id) => buddies().some((b) => b.a.includes(id)))); // every stop cleared: on to the extract
+  const go = routeEnd(plan, nn, "go"), goals = !go && planSize(plan) ? routeGoals(nn, plan.ids, plan.mids) : [], start = routeStart();
+  const exit = go || routeEnd(plan, nn), home = !!go || (!goals.length && !!exit && onlyEnd(plan)) || !goals.length && !!exit && inRaid() && (plan.pins.length || plan.ids.some(isActive) || plan.mids.some((id) => buddies().some((b) => b.a.includes(id)))); // every stop cleared: on to the extract
   if ((!goals.length && !home) || !start) { ROUTE.r = null; ROUTE.state = !planSize(plan) ? "" : !goals.length && !home ? "done" : "wait"; drawRoute(); renderRoute(); renderLiveChip(); return; }
   ROUTE.state = "busy"; renderRoute();
   let r = null;
@@ -4916,14 +4935,19 @@ async function runRoute(fit) {
   if (fit && r && M.map && !st.mini) M.map.flyToBounds(L.latLngBounds([r.start, ...r.stops.map((s) => s.p), ...(r.exit ? [r.exit.p] : [])].map(pos)), { maxZoom: 3.5, duration: 0.6, paddingTopLeft: [padL(), 60], paddingBottomRight: [120, 70] });
 }
 function drawRoute() {
-  if (!M.map) return; ROUTE.layer?.remove(); ROUTE.layer = null;
+  if (!M.map) return; ROUTE.layer?.remove(); ROUTE.layer = null; ROUTE.pinLayer?.remove(); ROUTE.pinLayer = null;
+  const pl = D && routePlan(), pg = L.layerGroup(), dot = (x, t) => L.marker(pos(x.p), { zIndexOffset: 1450, icon: L.divIcon({ className: "", iconSize: [26, 34], iconAnchor: [13, 33], html: `<svg class="rpin" width="26" height="34" viewBox="0 0 26 34" aria-hidden="true"><path d="M13 33C13 33 2 19.5 2 12.5a11 11 0 0 1 22 0C24 19.5 13 33 13 33z" fill="${t ? "#68c26b" : "#ff3b4a"}" stroke="#04141c" stroke-width="2"/><circle cx="13" cy="12.5" r="4.2" fill="#fff"/></svg>` }) }).bindTooltip(esc(x.n)).bindPopup(popHtml(x.n, [], `<div class="rtbs">${x.id ? `<button class="btn pri" data-rtgo2>Route here</button>` : ""}<button class="btn" data-rtdel>Take it off</button></div>`)).on("popupopen", (e) => {
+    const el = e.popup.getElement(), shut = (f) => () => { M.map?.closePopup(); const p = routePlan(); f(p); }; $("[data-rtdel]", el)?.addEventListener("click", shut((p) => { setRoutePlan(x.id ? { ...p, pins: p.pins.filter((y) => y.id !== x.id) } : p.go ? { ...p, go: null } : { ...p, end: null }); runRoute(); }));
+    $("[data-rtgo2]", el)?.addEventListener("click", shut((p) => { setRoutePlan({ ...p, go: { k: "spot", n: x.n, p: x.p, ...(x.f == null ? {} : { f: x.f }) } }); runRoute(true); }));
+  }).addTo(pg);
+  if (pl) { for (const x of pl.pins) dot(x, routeBeen().hit["pin|" + x.id] ? "✓" : ""); const e = pl.go || pl.end; if (e?.k === "spot") dot(e, ""); pg.addTo(M.map); ROUTE.pinLayer = pg; }
   const r = ROUTE.r; if (!r || r.nn !== cfgKey(st.map)) return;
   const g = (ROUTE.layer = L.layerGroup()), legs = [...r.stops.map((s) => s.leg), ...(r.exit ? [r.exit.leg] : [])], here = st.floor || "", c = cfgFor(st.map), up = (NAV[r.nn]?.f || []).map((f) => f[0]), named = (id) => (id ? c.layers?.find((l) => l.svg === id)?.name || "" : c.baseName || "Ground");
   // your floor solid, other floors thin and dashed, the next leg brightest and on top
   const line = (run, first, on) => { const ll = run.pts.map(pos); if (ll.length < 2) return; if (on) L.polyline(ll, { color: "#04141c", weight: first ? 9 : 7, opacity: 0.75, interactive: false }).addTo(g); L.polyline(ll, { color: first ? "#3ddcff" : "#2a9dbd", weight: on ? (first ? 5 : 3.5) : first ? 3 : 2, opacity: on ? 1 : first ? 0.75 : 0.5, dashArray: run.gap ? "2 9" : on ? null : "5 6", interactive: false }).addTo(g); };
   for (const on of [false, true]) legs.slice().reverse().forEach((l, k) => l.runs.forEach((run) => { if ((run.f === here || !up.length) === on) line(run, k === legs.length - 1, on); }));
   legs.slice().reverse().forEach((l, k) => l.stairs.forEach((s) => { if (s.from !== here) return; const rise = up.indexOf(s.to) > up.indexOf(s.from); L.marker(pos(s.p), { zIndexOffset: 1400, icon: L.divIcon({ className: "", iconSize: [0, 0], html: `<div class="rstair${k === legs.length - 1 ? " now" : ""}">${rise ? "▲" : "▼"} ${esc(named(s.to))}</div>` }) }).on("click", () => { st.floor = s.to || null; applyFloor(); renderFloors(); }).addTo(g); }));
-  r.stops.forEach((s, i) => L.marker(pos(s.p), { zIndexOffset: 1500, opacity: up.length < 2 || floorFor(s.p) === here ? 1 : 0.6, icon: L.divIcon({ className: "", iconSize: [22, 22], iconAnchor: [24, 24], html: `<div class="rnum${i ? "" : " now"}${s.goals.every((x) => x.who && !x.mine) ? " his" : s.goals.some((x) => x.who || x.duo) ? " duo" : ""}">${i + 1}</div>` }) }).bindTooltip(s.goals.map(stopName).filter((n, j, a) => a.indexOf(n) === j).join(", ")).addTo(g));
+  r.stops.forEach((s, i) => L.marker(pos(s.p), { zIndexOffset: 1500, opacity: up.length < 2 || floorFor(s.p) === here ? 1 : 0.6, icon: L.divIcon({ className: "", iconSize: [22, 22], iconAnchor: s.goals.some((x) => x.pin) ? [36, 30] : [24, 24], html: `<div class="rnum${i ? "" : " now"}${s.goals.every((x) => x.who && !x.mine) ? " his" : s.goals.some((x) => x.who || x.duo) ? " duo" : ""}">${i + 1}</div>` }) }).bindTooltip(s.goals.map(stopName).filter((n, j, a) => a.indexOf(n) === j).join(", ")).addTo(g));
   if (ROUTE.start && r.start === ROUTE.start.p) L.circleMarker(pos(r.start), { radius: 7, color: "#04141c", weight: 2, fillColor: "#3ddcff", fillOpacity: 1, interactive: false }).addTo(g);
   g.addTo(M.map);
 }
@@ -4934,33 +4958,39 @@ function renderRoute() {
   for (const x of questPtsFor(st.map)) (by[x.t.id] ||= { t: x.t, o: new Set() }).o.add(x.oi);
   const hisBy = {}; for (const x of mateSpots(st.map)) if (!x.mine || !by[x.t.id]) { const h = (hisBy[x.t.id] ||= { t: x.t, o: new Set(), who: new Set() }); h.o.add(x.oi); x.who.forEach((n) => h.who.add(n)); }
   const abc = (o) => Object.values(o).sort((a, b) => a.t.n.localeCompare(b.t.n)), here = abc(by), his = abc(hisBy), on = plan.ids.filter((id) => by[id]).concat(plan.mids.filter((id) => hisBy[id]));
-  if (!here.length && !his.length && !planSize(plan)) { box.innerHTML = ""; return; }
+  const go = routeEnd(plan, st.map, "go"), end = routeEnd(plan, st.map), any = on.length || plan.pins.length || go || onlyEnd(plan);
   const r = ROUTE.r, ready = ROUTE.state === "ready" && !!r && r.nn === cfgKey(st.map), c = cfgFor(st.map), hand = ready && ROUTE.start && r.start === ROUTE.start.p, open = LS.get("routeOpen", true), scroll = $(".rtl", box)?.scrollTop || 0;
   const warn = (o) => (o.includes("gap") ? `<span class="pill fir2">No way in drawn</span>` : o.length ? `<span class="pill fir2">Crosses ${o.map((k) => ({ danger: "a danger zone", fence: "a fence", water: "water", wall: "a wall with no door drawn", steps: "a floor with no stairs drawn" })[k]).filter(Boolean).join(", ")}</span>` : "");
-  const floor = (p) => { const n = c.layers?.length ? floorName(p, c) : ""; return n ? ` · ${esc(n)}` : ""; };
-  const hit = routeBeen().hit, been = Object.entries(hit).filter(([k]) => { const [id, oi] = k.split("|"); return on.includes(id) && (by[id]?.o.has(+oi) || hisBy[id]?.o.has(+oi)); }).sort((a, b) => b[1].t - a[1].t);
+  const floor = (p) => { const n = c.layers?.length ? (p.f == null ? floorName(p, c) : c.layers.find((l) => l.svg === p.f)?.name || "") : ""; return n ? ` · ${esc(n)}` : ""; };
+  const hit = routeBeen().hit, been = Object.entries(hit).filter(([k]) => { const [id, oi] = k.split("|"); return (id === "pin" && plan.pins.some((x) => x.id === oi)) || on.includes(id) && (by[id]?.o.has(+oi) || hisBy[id]?.o.has(+oi)); }).sort((a, b) => b[1].t - a[1].t);
   const nums = {}; if (ready) r.stops.forEach((s, i) => s.goals.forEach((x) => (nums[(x.who && !x.mine ? "m" : "") + x.t.id] ||= new Set()).add(i)));
   const row = ({ t, o, who }) => `<div class="lrow"><label><input type="checkbox" data-${who ? "rm" : "rt"}="${esc(t.id)}"${(who ? plan.mids : plan.ids).includes(t.id) ? " checked" : ""}><span class="rtn" title="${esc(t.n)}">${esc(t.n)}</span></label>${[...(nums[(who ? "m" : "") + t.id] || [])].slice(0, 4).map((i) => `<button class="rnum${i ? "" : " now"}" data-rgo="${i}" title="Show stop ${i + 1}">${i + 1}</button>`).join("") || ([...o].every((oi) => hit[t.id + "|" + oi]) ? `<span class="c" title="Reached this raid">✓</span>` : `<span class="c">${o.size}</span>`)}</div>`;
   const s = ready && r.stops[0], exits = D.maps[st.map].ex.filter((e) => e.p && (!M.ok || M.ok(e.p)) && (RAID.side === "scav" ? e.f !== "pmc" : e.f !== "scav")).map((e) => e.n).filter((n, i, a) => a.indexOf(n) === i).sort();
-  const next = s ? `<div class="rts"><span class="rnum now">1</span><button class="rtgo" data-rgo="0"><b>${esc(stopName(s.goals[0]))}</b><small>${metres(s.leg.m)}${s.goals[0].duo ? ` · ${esc(s.goals[0].duo.join(", "))} too` : ""}${floor(s.p)}${s.goals[0].pts.length > 1 ? ` · nearest of ${s.goals[0].pts.length} spots` : ""}</small>${warn(s.leg.over)}</button><button class="btn rtok" id="rtDone" title="${s.goals.some((x) => !x.who || x.mine) ? "Mark this stop done" : "Take this stop off your route. It stays on your buddy's list"}">${s.goals.some((x) => !x.who || x.mine) ? "Done" : "Skip"}</button></div>` : ready && r.exit ? `<div class="rts"><span class="rnum out">⇥</span><button class="rtgo" id="rtOut"><b>${esc(r.exit.n)}</b><small>${metres(r.exit.leg.m)}${floor(r.exit.p)} · last leg</small>${warn(r.exit.leg.over)}</button></div>` : "";
+  const trans = RAID.side === "scav" && inRaid() ? [] : D.maps[st.map].tr.filter((e) => e.p && (!M.ok || M.ok(e.p))).map((e) => e.n).filter((n, i, a) => a.indexOf(n) === i).sort(), opt = (k, n) => `<option value="${esc(k + ":" + n)}"${end?.k === k && end.n === n ? " selected" : ""}>${esc(n)}</option>`;
+  const pinRow = (x) => `<div class="lrow"><span class="rtn" style="padding:5px 0">${esc(x.n)}</span>${[...(nums["pin|" + x.id] || [])].map((i) => `<button class="rnum${i ? "" : " now"}" data-rgo="${i}" title="Show stop ${i + 1}">${i + 1}</button>`).join("") || (hit["pin|" + x.id] ? `<span class="c" title="Reached this raid">✓</span>` : "")}<button class="btn" data-rpx="${esc(x.id)}" aria-label="Take ${esc(x.n)} off the route" title="Take it off the route" style="height:24px;padding:0 8px">×</button></div>`;
+  const next = s ? `<div class="rts"><span class="rnum now">1</span><button class="rtgo" data-rgo="0"><b>${esc(stopName(s.goals[0]))}</b><small>${metres(s.leg.m)}${s.goals[0].duo ? ` · ${esc(s.goals[0].duo.join(", "))} too` : ""}${floor(s.p)}${s.goals[0].pts.length > 1 ? ` · nearest of ${s.goals[0].pts.length} spots` : ""}</small>${warn(s.leg.over)}</button><button class="btn rtok" id="rtDone" title="${s.goals.some((x) => !x.who || x.mine) ? (s.goals.every((x) => x.pin) ? "Take this stop off the route" : "Mark this stop done") : "Take this stop off your route. It stays on your buddy's list"}">${s.goals.some((x) => !x.who || x.mine) ? "Done" : "Skip"}</button></div>` : ready && r.exit ? `<div class="rts"><span class="rnum out">⇥</span><button class="rtgo" id="rtOut"><b>${esc(r.exit.n)}</b><small>${metres(r.exit.leg.m)}${floor(r.exit.p)} ${go || onlyEnd(plan) ? " · straight there" : " · last leg"}</small>${r.exit.note ? `<small>${esc(r.exit.note)}</small>` : ""}${warn(r.exit.leg.over)}</button></div>` : "";
   const did = been.slice(0, 3).map(([k, h]) => `<div class="rts"><span class="rnum out">✓</span><div class="rtgo dim"><b>${esc(h.n)}</b><small>Reached</small></div><button class="btn rtok" data-rback="${esc(k)}" title="${h.many ? "Wasn't here: try the next possible spot" : "Put this stop back on the route"}">${h.many ? "Not here" : "Put back"}</button></div>`).join("");
-  const msg = !on.length ? (planSize(plan) ? "Nothing left to do here for those tasks." : "Tick the tasks you want to run. You can change them any time, also mid-raid.") : ROUTE.state === "busy" ? "Working out the route…" : ROUTE.state === "fail" ? "Couldn't work out a route here." : ROUTE.state === "done" ? "Every stop reached. Pick an extract under End at for the way out." : ready && !r.stops.length ? "Every stop reached. This is the way out." : ready ? `${plural(r.stops.length, "stop")}, about ${metres(r.m)}${r.exit ? ` to ${esc(r.exit.n)}` : ""}.${r.more ? ` ${r.more} further away left out.` : ""}${r.drawn ? "" : " Straight lines: the walking data for this map didn't load."}` : "Take your first screenshot in raid and the route draws itself from there.";
-  box.innerHTML = `<div class="rt"><div class="fh"><button class="rth" id="rtFold" aria-expanded="${open}">Route</button>${open && here.length + his.length > 1 && on.length < here.length + his.length ? `<button class="btn" id="rtAll">All</button>` : ""}${planSize(plan) ? `<button class="btn" id="rtX">Clear</button>` : ""}</div>${next}${did}
-    ${open ? `<div class="rtl">${here.map(row).join("")}${his.length ? `<div class="collapse" style="padding:8px 2px 2px;cursor:default"><span>${((n) => (n.length === 1 ? esc(n[0]) + "'s" : "Your squad's"))([...new Set(his.flatMap((h) => [...h.who]))])}</span></div>${his.map(row).join("")}` : ""}</div>${on.length ? `<label class="rtx">End at <select class="inp" id="rtExt"><option value="">the last task</option>${exits.map((n) => `<option${n === plan.ext ? " selected" : ""}>${esc(n)}</option>`).join("")}</select></label>` : ""}` : ""}
-    ${open || on.length ? `<div class="rtm">${msg}</div>` : ""}${open && on.length && ROUTE.state !== "busy" && (!ready || hand) ? `<button class="btn rtbtn" id="rtPick">${ROUTE.picking ? "Now click the map" : hand ? "Move the start" : "Or click a starting point"}</button>` : ""}</div>`;
+  const held = go && (on.length || plan.pins.length || plan.end);
+  const msg = !any ? (planSize(plan) ? "Nothing left to do here for those tasks. " : here.length + his.length ? "Tick the tasks you want to run. " : "") + "Click any spot, extract or transit on the map to go there." : ROUTE.state === "busy" ? "Working out the route…" : ROUTE.state === "fail" ? "Couldn't work out a route here." : ROUTE.state === "done" ? "Every stop reached. Pick an extract under End at for the way out." : ready && !r.stops.length ? (go || onlyEnd(plan) ? "" : "Every stop reached. This is the way out.") : ready ? `${plural(r.stops.length, "stop")}, about ${metres(r.m)}${r.exit ? ` to ${esc(r.exit.n)}` : ""}.${r.more ? ` ${r.more} further away left out.` : ""}${r.drawn ? "" : " Straight lines: the walking data for this map didn't load."}` : `${go ? `Straight to ${esc(go.n)}. ` : onlyEnd(plan) && end ? `To ${esc(end.n)}. ` : ""}Take ${inRaid() ? "a" : "your first"} screenshot in raid and the route draws itself from there.`;
+  box.innerHTML = `<div class="rt"><div class="fh"><button class="rth" id="rtFold" aria-expanded="${open}">Route</button>${open && here.length + his.length > 1 && on.length < here.length + his.length ? `<button class="btn" id="rtAll">All</button>` : ""}${planSize(plan) ? `<button class="btn" id="rtX">Clear</button>` : ""}</div>${next}${held ? `<button class="btn rtbtn" id="rtHeld" style="margin:2px 0 6px">Back to my route</button>` : ""}${did}
+    ${open ? `<div class="rtl">${here.map(row).join("")}${his.length ? `<div class="collapse" style="padding:8px 2px 2px;cursor:default"><span>${((n) => (n.length === 1 ? esc(n[0]) + "'s" : "Your squad's"))([...new Set(his.flatMap((h) => [...h.who]))])}</span></div>${his.map(row).join("")}` : ""}${plan.pins.length ? `<div class="collapse" style="padding:8px 2px 2px;cursor:default"><span>Your spots</span></div>${plan.pins.map(pinRow).join("")}` : ""}</div>${on.length || plan.pins.length || plan.end ? `<label class="rtx">End at <select class="inp" id="rtExt"><option value="">${on.length || plan.pins.length ? "the last stop" : "nowhere"}</option>${end?.k === "spot" ? opt("spot", end.n) : ""}<optgroup label="Extracts">${exits.concat(end?.k === "ex" && !exits.includes(end.n) ? [end.n] : []).map((n) => opt("ex", n)).join("")}</optgroup>${trans.length ? `<optgroup label="Transits">${trans.map((n) => opt("tr", n)).join("")}</optgroup>` : ""}</select></label>` : ""}` : ""}
+    ${msg && (open || any) ? `<div class="rtm">${msg}</div>` : ""}${open && any && ROUTE.state !== "busy" && (!ready || hand) ? `<button class="btn rtbtn" id="rtPick">${ROUTE.picking ? "Now click the map" : hand ? "Move the start" : "Or click a starting point"}</button>` : ""}</div>`;
   const list = $(".rtl", box); if (list) list.scrollTop = scroll;
   $("#rtFold").addEventListener("click", () => { LS.set("routeOpen", !open); renderRoute(); });
-  $$("[data-rt]", box).forEach((i) => i.addEventListener("change", () => { const p = routePlan(); setRoutePlan({ ...p, all: false, ids: i.checked ? [...p.ids.filter((x) => x !== i.dataset.rt), i.dataset.rt] : p.ids.filter((x) => x !== i.dataset.rt) }); runRoute(); }));
-  $$("[data-rm]", box).forEach((i) => i.addEventListener("change", () => { const p = routePlan(), id = i.dataset.rm; setRoutePlan({ ...p, skip: p.skip.filter((k) => !k.startsWith(id + "|")), mids: i.checked ? [...p.mids.filter((x) => x !== id), id] : p.mids.filter((x) => x !== id) }); runRoute(); }));
-  $("#rtExt")?.addEventListener("change", (e) => { setRoutePlan({ ...routePlan(), ext: e.target.value }); runRoute(); });
-  $("#rtAll")?.addEventListener("click", () => { setRoutePlan({ ...plan, all: true, ids: here.map((x) => x.t.id), mids: his.map((x) => x.t.id), skip: [] }); runRoute(); });
+  $$("[data-rt]", box).forEach((i) => i.addEventListener("change", () => { const p = routePlan(); setRoutePlan({ ...p, go: null, all: false, ids: i.checked ? [...p.ids.filter((x) => x !== i.dataset.rt), i.dataset.rt] : p.ids.filter((x) => x !== i.dataset.rt) }); runRoute(); }));
+  $$("[data-rm]", box).forEach((i) => i.addEventListener("change", () => { const p = routePlan(), id = i.dataset.rm; setRoutePlan({ ...p, go: null, skip: p.skip.filter((k) => !k.startsWith(id + "|")), mids: i.checked ? [...p.mids.filter((x) => x !== id), id] : p.mids.filter((x) => x !== id) }); runRoute(); }));
+  $("#rtExt")?.addEventListener("change", (e) => { const v = e.target.value, j = v.indexOf(":"), p = routePlan(), k = v.slice(0, j), n = v.slice(j + 1); if (k !== "spot") setRoutePlan({ ...p, go: null, ext: "", end: v ? { k, n } : null }); runRoute(); });
+  $("#rtHeld")?.addEventListener("click", () => { setRoutePlan({ ...routePlan(), go: null }); runRoute(true); });
+  $$("[data-rpx]", box).forEach((b) => b.addEventListener("click", () => { const p = routePlan(); setRoutePlan({ ...p, pins: p.pins.filter((x) => x.id !== b.dataset.rpx) }); runRoute(); }));
+  $("#rtAll")?.addEventListener("click", () => { setRoutePlan({ ...plan, go: null, all: true, ids: here.map((x) => x.t.id), mids: his.map((x) => x.t.id), skip: [] }); runRoute(); });
   $("#rtX")?.addEventListener("click", clearRoute);
   $("#rtPick")?.addEventListener("click", () => { ROUTE.picking = !ROUTE.picking; $("#map").style.cursor = ROUTE.picking ? "crosshair" : ""; renderRoute(); });
   $$("[data-rgo]", box).forEach((b) => b.addEventListener("click", () => { const g = r.stops[+b.dataset.rgo]; goFloor([g.p]); M.map.flyTo(pos(g.p), Math.max(M.map.getZoom(), 3.5), { duration: 0.6 }); }));
   $("#rtOut")?.addEventListener("click", () => { goFloor([r.exit.p]); M.map.flyTo(pos(r.exit.p), Math.max(M.map.getZoom(), 3.5), { duration: 0.6 }); });
   $$("[data-rback]", box).forEach((b) => b.addEventListener("click", () => routeBack(b.dataset.rback)));
   $("#rtDone")?.addEventListener("click", () => {
-    const own = s.goals.filter((x) => !x.who || x.mine), theirs = s.goals.filter((x) => x.who && !x.mine); withUndo(own.length ? "Stop marked done" : "Stop skipped", own.map((x) => x.t.id), () => { for (const x of own) setObj(x.t.id, x.oi, true);
+    const pins = s.goals.map((x) => x.pin).filter(Boolean); if (pins.length) { const p = routePlan(); setRoutePlan({ ...p, pins: p.pins.filter((x) => !pins.includes(x.id)) }); if (pins.length === s.goals.length) return runRoute(); }
+    const own = s.goals.filter((x) => !x.pin && (!x.who || x.mine)), theirs = s.goals.filter((x) => x.who && !x.mine); withUndo(own.length ? "Stop marked done" : "Stop skipped", own.map((x) => x.t.id), () => { for (const x of own) setObj(x.t.id, x.oi, true);
     if (theirs.length && inRaid()) { const been = routeBeen(); for (const x of theirs) been.hit[x.k] = { n: stopName(x), at: x.pts.map(spotKey), many: false, t: Date.now() }; LS.set("routeBeen", been); } // his quest is his to finish: this only clears it off your route
     else if (theirs.length) { const p = routePlan(); setRoutePlan({ ...p, skip: [...p.skip, ...theirs.map((x) => x.k)] }); }
     own.length ? afterProg() : runRoute(); });
@@ -4968,9 +4998,36 @@ function renderRoute() {
 }
 function clearRoute() { setRoutePlan(null); Object.assign(ROUTE, { start: null, picking: false, r: null, state: "" }); ROUTE.run++; $("#map").style.cursor = ""; drawRoute(); renderRoute(); renderLiveChip(); }
 // the map was clicked while choosing a start by hand (planning before the raid)
-function routeClick(e) { if (!ROUTE.picking) return; ROUTE.picking = false; $("#map").style.cursor = ""; ROUTE.start = { nn: cfgKey(st.map), p: Object.assign([e.latlng.lng, e.latlng.lat, 0], { f: st.floor || "" }) }; runRoute(true); }
-// a raid began or ended: once it's over, its last position no longer counts
-function routeTurn(on) { miniTurn(on); if (!on && LIVE.me) ROUTE.over = Date.now(); runRoute(); }
+function routeClick(e) { if (!ROUTE.picking) return spotClick(e); ROUTE.picking = false; $("#map").style.cursor = ""; ROUTE.start = { nn: cfgKey(st.map), p: Object.assign([e.latlng.lng, e.latlng.lat, 0], { f: st.floor || "" }) }; runRoute(true); }
+// an empty bit of the map was clicked: offer to route there. Not when the click only closed a pop-up, and not on the first half of a double click
+function spotClick(e) {
+  clearTimeout(ROUTE.tap); if (st.mini || !D || Date.now() - (ROUTE.shut || 0) < 80) return; const map = M.map, f = st.floor || "", c = cfgFor(st.map);
+  ROUTE.tap = setTimeout(() => { if (M.map !== map) return; const w = L.popup({ maxWidth: 260 }).setLatLng(e.latlng).setContent(popHtml("This spot", [c.layers?.find((l) => l.svg === f)?.name || ""])); w.rt = { k: "spot", p: [e.latlng.lng, e.latlng.lat], f }; w.openOn(map); }, 240);
+}
+// every pop-up on the map gets the route buttons, except quests, which have their own
+function routePop(popup) {
+  const el = popup.getElement()?.querySelector(".leaflet-popup-content"), src = popup._source; if (!el || $(".rtbs", el) || $("[data-rq],[data-rh]", el)) return;
+  const s = src && M.search.find((x) => x.layer === src); if (s && (s.k === "quest" || s.k === "mate")) return;
+  const way = s && (s.k === "transit" ? "tr" : /^(pmc|scav|shared)$/.test(s.k) ? "ex" : ""), ll = src?.getLatLng?.(), t = popup.rt || (way ? { k: way, n: s.label, p: s.p } : ll && { k: "spot", n: $("b", el)?.textContent, p: s?.p || M.fl.find((x) => x.layer === src)?.p || [ll.lng, ll.lat] }); if (!t) return;
+  const d = document.createElement("div"), b = (n, act, title) => `<button class="btn" data-rtact="${act}" title="${title}">${n}</button>`; d.className = "rtbs";
+  d.innerHTML = b("Route here", "go", "A direct route, nothing in between. Your quest route waits").replace('"btn"', '"btn pri"') + (way ? "" : b("Add a stop", "pin", "Put it on the route with your quests")) + b("End route here", "end", "Your stops first, then here") + (popup.rt && !liveStart() ? b("Start here", "start", "Plan from here until you take a screenshot in raid") : "");
+  el.appendChild(d); if (!st.mini) Object.assign(popup.options, { autoPanPaddingTopLeft: [padL(), 20], autoPanPaddingBottomRight: [130, 60] }); popup._updateLayout?.(); popup._updatePosition?.(); popup._adjustPan?.();
+  $$("[data-rtact]", d).forEach((x) => x.addEventListener("click", () => { M.map?.closePopup(); routeTo(t, x.dataset.rtact); }));
+}
+function routeTo(t, act) {
+  const p = routePlan(), used = new Set([...p.pins, p.end, p.go].filter(Boolean).map((x) => x.n)); let n = t.n || "Your spot"; if (t.k === "spot" && used.has(n)) { let i = 2; while (used.has(`${n} ${i}`)) i++; n += " " + i; }
+  const x = { k: t.k, n, p: [...t.p], ...(t.f == null ? {} : { f: t.f }) }; LS.set("routeOpen", true);
+  if (act === "start") { ROUTE.start = { nn: cfgKey(st.map), p: pinAt(x) }; return runRoute(true); }
+  setRoutePlan(act === "go" ? { ...p, go: x } : act === "pin" ? { ...p, go: null, pins: [...p.pins, { ...x, id: Date.now().toString(36) }] } : { ...p, go: null, ext: "", end: x });
+  if (!routeStart()) { if (act === "go" && !inRaid()) { ROUTE.picking = true; $("#map").style.cursor = "crosshair"; toast("Now click where you're starting from, or leave it: your first screenshot in raid sets it.", 6000); } else toast(inRaid() ? "Press your screenshot key and the route draws from where you are." : "On the route. Your first screenshot in raid draws it, or click Start here on a spot.", 5000); }
+  return runRoute(true);
+}
+// a raid began or ended: once it's over, its last position no longer counts, and a direct route was for that raid only
+function routeTurn(on) {
+  miniTurn(on); if (!on && LIVE.me) ROUTE.over = Date.now();
+  if (!on) { const all = LS.get("route", {}); for (const k in all) { if (all[k].go) all[k].go = null; if (onlyEnd({ ids: [], mids: [], pins: [], ...all[k] })) all[k].end = null; } LS.set("route", all); }
+  runRoute();
+}
 // a map was put up: same map, same route; a different one gets its own
 function routeMap() { if (ROUTE.r && ROUTE.r.nn === cfgKey(st.map)) { drawRoute(); renderRoute(); return; } ROUTE.picking = false; $("#map").style.cursor = ""; if (planSize(routePlan())) routeGrid(st.map); runRoute(); }
 // a new in-raid screenshot: the first one of a raid draws the route and shows all of it, later ones redraw from where you are now
@@ -4978,12 +5035,12 @@ function routeShot() {
   if (!planSize(routePlan()) || !LIVE.me || cfgKey(LIVE.me.nn) !== cfgKey(st.map)) return;
   const raid = RAID.start || "none", first = ROUTE.raid !== raid || ROUTE.state !== "ready" || !!ROUTE.start; ROUTE.raid = raid; ROUTE.start = null; ROUTE.picking = false; $("#map").style.cursor = ""; if (!first) routeReach(LIVE.me); return runRoute(first);
 }
-function routeToggle(id) { const p = routePlan(), on = p.ids.includes(id); setRoutePlan({ ...p, all: false, ids: on ? p.ids.filter((x) => x !== id) : [...p.ids, id] }); return runRoute(true); }
-function routeToggleHis(id) { const p = routePlan(), on = p.mids.includes(id); setRoutePlan({ ...p, skip: p.skip.filter((k) => !k.startsWith(id + "|")), mids: on ? p.mids.filter((x) => x !== id) : [...p.mids, id] }); return runRoute(true); }
+function routeToggle(id) { const p = routePlan(), on = p.ids.includes(id); setRoutePlan({ ...p, go: null, all: false, ids: on ? p.ids.filter((x) => x !== id) : [...p.ids, id] }); return runRoute(true); }
+function routeToggleHis(id) { const p = routePlan(), on = p.mids.includes(id); setRoutePlan({ ...p, go: null, skip: p.skip.filter((k) => !k.startsWith(id + "|")), mids: on ? p.mids.filter((x) => x !== id) : [...p.mids, id] }); return runRoute(true); }
 const inRoute = (id, nn = st.map) => routePlan(nn).ids.includes(id);
-async function routeTasks(nn, ids, all = false) { setRoutePlan({ ...routePlan(nn), ids, all }, nn); LS.set("routeOpen", true); await goSpot(nn); await runRoute(true); }
+async function routeTasks(nn, ids, all = false) { setRoutePlan({ ...routePlan(nn), go: null, ids, all }, nn); LS.set("routeOpen", true); await goSpot(nn); await runRoute(true); }
 // next stop for the strip at the bottom of the map, which also shows in the pinned window
-function routeNext() { const r = ROUTE.r; if (ROUTE.state !== "ready" || !r || r.nn !== cfgKey(st.map)) return ""; if (!r.stops.length) return r.exit ? `Way out: <b>${esc(r.exit.n)}</b>, ${metres(r.exit.leg.m)}` : ""; const s = r.stops[0]; return `Next: <b>${esc(stopName(s.goals[0]))}</b>, ${metres(s.leg.m)}${r.stops.length > 1 ? ` · ${r.stops.length - 1} more` : ""}`; }
+function routeNext() { const r = ROUTE.r; if (ROUTE.state !== "ready" || !r || r.nn !== cfgKey(st.map)) return ""; if (!r.stops.length) return r.exit ? `${r.exit.k === "spot" ? "Next" : "Way out"}: <b>${esc(r.exit.n)}</b>, ${metres(r.exit.leg.m)}` : ""; const s = r.stops[0]; return `Next: <b>${esc(stopName(s.goals[0]))}</b>, ${metres(s.leg.m)}${r.stops.length > 1 ? ` · ${r.stops.length - 1} more` : ""}`; }
 
 // ============================== SEARCH EVERYTHING ==============================
 const PAL = { sel: 0, res: [] };
@@ -5842,7 +5899,7 @@ function renderMini() {
   if (!st.mini || !D) return; const el = $("#mini"), r = ROUTE.state === "ready" && ROUTE.r && ROUTE.r.nn === cfgKey(st.map) ? ROUTE.r : null, s = r && r.stops[0], c = cfgFor(st.map), on = inRaid(), left = on ? raidLeft() : 0;
   const fl = (p) => (c?.layers?.length ? floorName(p, c) : ""), row = (n, cls, name, m) => `<div><span class="rnum ${cls}">${n}</span><b>${esc(name)}</b><span>${m}</span></div>`;
   const top = s ? row(1, "now", stopName(s.goals[0]), metres(s.leg.m)) : r && r.exit ? row("⇥", "out", r.exit.n, metres(r.exit.leg.m)) : `<div><b>${esc(mapName(st.map))}</b></div>`;
-  const where = s ? fl(s.p) : "", more = s ? [r.stops.length > 1 ? `${r.stops.length - 1} more` : "Last stop", where].filter(Boolean).join(" · ") : r && r.exit ? "Way out" : ROUTE.state === "done" ? "Every stop reached" : ROUTE.state === "busy" ? "Working out the route…" : !LIVE.on ? "Live position is off" : "Screenshot to update";
+  const where = s ? fl(s.p) : "", more = s ? [r.stops.length > 1 ? `${r.stops.length - 1} more` : "Last stop", where].filter(Boolean).join(" · ") : r && r.exit ? [r.exit.k === "spot" ? "Last stop" : "Way out", r.exit.note].filter(Boolean).join(" · ") : ROUTE.state === "done" ? "Every stop reached" : ROUTE.state === "busy" ? "Working out the route…" : !LIVE.on ? "Live position is off" : "Screenshot to update";
   const html = `${top}<div class="m2"><span>${esc(more)}</span>${on ? `<span style="${left < 5 * 60e3 ? "color:var(--red);font-weight:700" : ""}">${fmtClock(left)}</span>` : ""}</div>`;
   if (el.dataset.h !== html) { el.dataset.h = html; el.innerHTML = html; }
 }
